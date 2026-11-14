@@ -1,0 +1,17 @@
+body { background: lightblue; }
+
+.correct { background: green; }
+.present { background: gold; }
+.absent  { background: gray; }
+
+span {
+  display: inline-block;
+  width: 40px;
+  height: 40px;
+  line-height: 40px;
+  text-align: center;
+  margin: 2px;
+  color: black;
+  font-weight: bold;
+  text-transform: uppercase;
+}
