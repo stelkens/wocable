@@ -1,4 +1,4 @@
-body { background: lightblue; }
+body { background:linen; }
 
 .correct { background: green; }
 .present { background: gold; }
@@ -13,5 +13,4 @@ span {
   margin: 2px;
   color: black;
   font-weight: bold;
-  text-transform: uppercase;
 }
