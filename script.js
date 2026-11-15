@@ -4,12 +4,27 @@ const words = [
   {hint: "traum", target: "dream"},
   {hint: "adler", target: "eagle"}
 ];
-const pick = words[Math.floor(Math.random() * words.length)];
-const secret = pick.target;
 
-document.querySelector("#hint").textContent = "Übersetze: " + pick.hint;
+let pick, secret;
+let locked = false;
+
+function newGame(){
+  pick = words[Math.floor(Math.random() * words.length)];
+  secret = pick.target;
+  locked = false;
+
+  document.querySelector("#hint").textContent = "Übersetze: " + pick.hint;
+  document.querySelector("#board").innerHTML = "";
+  document.querySelector("#msg").textContent = "";
+  document.querySelector("#guess").value = "";
+  document.querySelector("#guess").focus();
+}
+
+newGame ();
+
 
 function raten() {
+  if(locked) return;
   const input = document.querySelector("#guess");
   const guess = input.value.toLowerCase().trim();
 
@@ -52,10 +67,13 @@ function raten() {
   // richtiges wort
   if (guess === secret) {
     document.querySelector("#msg").textContent = "Gewonnen!";
-  } else {}
-  //delete input
-    input.value = "";
-    input.focus();
+    document.querySelector("#new").hidden = false;
+    locked = true;
+    } else {
+      //delete input
+      input.value = "";
+     input.focus();
+    }
   }
 
   
@@ -68,3 +86,5 @@ document.querySelector("#guess").addEventListener("keydown", (event) => {
     raten();
   }
 });
+//new Game with click
+document.querySelector("#new").onclick = newGame;
