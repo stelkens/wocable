@@ -5,13 +5,18 @@ const words = [
   {hint: "adler", target: "eagle"}
 ];
 
+const MAX_TRY = 4;
+let count = 0;
+
 let pick, secret;
 let locked = false;
 
+//preparation for a new game
 function newGame(){
   pick = words[Math.floor(Math.random() * words.length)];
   secret = pick.target;
   locked = false;
+  count = 0;
 
   document.querySelector("#hint").textContent = "Übersetze: " + pick.hint;
   document.querySelector("#board").innerHTML = "";
@@ -20,10 +25,15 @@ function newGame(){
   document.querySelector("#guess").focus();
 }
 
-newGame ();
+function endOfGame(titel) {
+    locked = true;
+    document.querySelector("#correct-title").textContent = titel;
+    document.querySelector("#correct-text").textContent = pick.hint + " -> " + secret;
+    document.querySelector("#correct").showModal();
+}
 
 
-function raten() {
+function guessing() {
   if(locked) return;
   const input = document.querySelector("#guess");
   const guess = input.value.toLowerCase().trim();
@@ -64,27 +74,34 @@ function raten() {
   
   document.querySelector("#board").innerHTML += "<p>" + html + "</p>";
 
-  // richtiges wort
+  count++;
+
+  // right word. show window with both words and button for start next game
   if (guess === secret) {
-    document.querySelector("#msg").textContent = "Gewonnen!";
-    document.querySelector("#new").hidden = false;
-    locked = true;
+    endOfGame("That was correct!")
+    } else if (count >= MAX_TRY) {
+    endOfGame("For next time, it's:")
     } else {
       //delete input
       input.value = "";
-     input.focus();
+      input.focus();
     }
   }
-
-  
+ 
     
 //run with click
-document.querySelector("#go").onclick = raten;
+document.querySelector("#go").onclick = guessing;
+
 //run with Enter
 document.querySelector("#guess").addEventListener("keydown", (event) => {
   if (event.key === "Enter") {
-    raten();
+    // prevent closing correct window with same enter
+    event.preventDefault();
+    guessing();
   }
 });
+
 //new Game with click
-document.querySelector("#new").onclick = newGame;
+document.querySelector("#correct").addEventListener("close", newGame)
+
+newGame ();
