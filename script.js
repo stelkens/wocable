@@ -11,11 +11,12 @@ const words = [
   {hint: "spass", target: "joy"}
 ];
 
-const MAX_TRY = 4;
+const MAX_TRY = 3;
 const NUM_BOXES = 8;
 const SAVE_KEY = "wocable-progress";
 let count = 0;
 
+let lastWord = null;
 let pick, secret;
 let locked = false;
 let progress = loadProgress();
@@ -44,32 +45,33 @@ function boxFrom(word){
 
 //Calculates new box of word according to amout of guesses
 function changeBox(word, numGuesses, win){
-  currendBox = boxFrom(word);
-  newBox = currendBox;
-  if (!win){
+  const key = word.toLowerCase();
+  const oldBox = boxFrom(key);
+  let newBox = oldBox;
+  if (!win) {
     newBox -= 2;
-  } else {
-    if (numGuesses === 1){
-      newBox += 2;
-    } else if ( numGuesses <= 3){
-      newBox++;
-    }
+  } else if (numGuesses === 1) {
+    newBox += 2;
+  } else if (numGuesses <= 3) {
+    newBox++;
   }
-  newBox = Math.max(1,Math.min(NUM_BOXES,newBox));
-  progress[word] ={ box: newBox};
+  newBox = Math.max(1, Math.min(NUM_BOXES, newBox));
+  progress[key] = { box: newBox };
   saveProgress();
+  return { oldBox, newBox };
+
 }
+
 
 //weighting of the 8 boxes
 const WEIGHTING = [20,14,10,7,5,3,2,1]
-let lastWord = null;
 
 function pickWord() {
-  //don't pick the same word 2 times if there are other words
+  //puts all words in array but last word to prevent picking same word again
   let candidat = words.filter((w) => w.target !== lastWord);
   if (candidat.length === 0) candidat = words;
 
-  //sort words according to their boxes
+  //sort words in candidat array according to their boxes
   const boxes = Array.from({ length: NUM_BOXES }, () => []);
   for (const w of candidat) {
     boxes[boxFrom(w.target) - 1]. push(w);
@@ -93,6 +95,26 @@ function pickWord() {
   }
 }
 
+//count words in boxes
+function updateView(){
+  const count = Array(NUM_BOXES).fill(0);
+  for (const w of words){
+    count[boxFrom(w.target) - 1] ++;
+  }
+  for (let i=0; i< NUM_BOXES; i++){
+    document.querySelector(`#box-${i + 1} b`).textContent = count[i];
+  }
+}
+
+//build box overview
+function buildView(){
+  const elem = document.querySelector("#boxView");
+  elem.innerHTML = "";
+  for (let i = 1; i <= NUM_BOXES; i++){
+    elem.innerHTML += `<div class="boxes" id="box-${i}">Box ${i}: <b>0</b></div>`;
+  }
+}
+
 //preparation for a new game
 function newGame(){
   pick = pickWord();
@@ -102,18 +124,18 @@ function newGame(){
   count = 0;
 
   document.querySelector("#hint").textContent = "Übersetze: " + pick.hint;
-  document.querySelector("#box").textContent = "Box " + boxFrom(secret) + " from " + NUM_BOXES;
   document.querySelector("#board").innerHTML = "";
   document.querySelector("#msg").textContent = "";
   document.querySelector("#guess").value = "";
   document.querySelector("#guess").focus();
 }
 
-function endOfGame(titel) {
+function endOfGame(titel, oldBox, newBox) {
     locked = true;
     document.querySelector("#correct-title").textContent = titel;
     document.querySelector("#correct-text").textContent = pick.hint + " -> " + secret;
     document.querySelector("#correct").showModal();
+    document.querySelector("#correct-box").textContent = "Box " + oldBox + " -> Box " + newBox;
 }
 
 
@@ -159,19 +181,18 @@ function guessing() {
   document.querySelector("#board").innerHTML += "<p>" + html + "</p>";
 
   count++;
+  input.value = "";
+  input.focus();
 
   // right word. show window with both words and button for start next game
-  if (guess === secret) {
-    endOfGame("That was correct!")
-    } else if (count >= MAX_TRY) {
-    endOfGame("For next time, it's:")
-    } else {
-      //delete input
-      input.value = "";
-      input.focus();
-    }
-    changeBox(guess, count, guess === secret);
+  if (guess === secret || count >= MAX_TRY) {
+    const win = guess === secret;
+    const {oldBox, newBox} = changeBox(secret, count, guess === secret);
+    updateView();
+    endOfGame(win ? "That was correct!" : "For next time. It's:", oldBox,newBox);
   }
+}
+
  
     
 //run with click
@@ -189,4 +210,5 @@ document.querySelector("#guess").addEventListener("keydown", (event) => {
 //new Game with click
 document.querySelector("#correct").addEventListener("close", newGame)
 
+buildView();
 newGame ();

@@ -15,6 +15,25 @@ span {
   font-weight: bold;
 }
 
+#layout{
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 24px;
+}
+
+#game{
+  flex: 1;
+}
+
+#boxView {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 6xp;
+}
+
+
+
 dialog {
   border: none;
   border-radius: 8px;

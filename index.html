@@ -4,18 +4,25 @@
   <title>Wocable</title>
   <link rel="stylesheet" href="style.css">
 </head>
+
 <body>
-  <h1>Wocable</h1>
-  <p id="hint"></p>
-  <p id="box"></p>
-  <input id="guess">
-  <button id="go">Check</button>
-  <p id="msg"></p>
-  <div id="board"></div>
+  <div id="layout">
+    <main id="game">
+      <h1>Wocable</h1>
+      <p id="hint"></p>
+      <input id="guess">
+      <button id="go">Check</button>
+      <p id="msg"></p>
+      <div id="board"></div>
+    </main>
+     <aside id="boxView"></aside>
+  </div>
+
 
   <dialog id="correct">
     <h2 id="correct-title">Correct!</h2>
     <p id="correct-text"></p>
+    <p id="correct-box"></p>
     <form method="dialog">
       <button>Nächstes Wort</button>
     </form>
@@ -23,4 +30,5 @@
 
   <script src="script.js"></script>
 </body>
+
 </html>
