@@ -24,11 +24,22 @@
     <p id="correct-text"></p>
     <p id="correct-box"></p>
     <form method="dialog">
-      <button>Nächstes Wort</button>
+      <button>next word</button>
     </form>
   </dialog>
 
-  <script src="script.js"></script>
+  <a href="#" id="open-vocab">Enter new vocables</a>
+
+  <dialog id="vocab-dialog">
+	<h3>Vocable list</h3>
+	<p>Per line: <code>word ; translation</code> (Separater: ; , or Tab)</p>
+	<textarea id="vocab-text" rows="12" cols="40"></textarea>
+	<p id="vocab-msg"></p>
+	<button id="vocab-save">save</button>
+	<button id="vocab-cancel">cancel</button>
+</dialog>
+
+	<script src="script.js"></script>
 </body>
 
 </html>

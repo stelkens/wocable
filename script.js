@@ -211,4 +211,5 @@ document.querySelector("#guess").addEventListener("keydown", (event) => {
 document.querySelector("#correct").addEventListener("close", newGame)
 
 buildView();
+updateView();
 newGame ();
