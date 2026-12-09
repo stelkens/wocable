@@ -1,5 +1,5 @@
-const words = [
-  {hint: "apfel", target: "apple"}, 
+let words = [
+  {hint: "apfel", target: "apple"},
   {hint: "gehirn", target: "brain"},
   {hint: "traum", target: "dream"},
   {hint: "adler", target: "eagle"},
@@ -14,6 +14,8 @@ const words = [
 const MAX_TRY = 3;
 const NUM_BOXES = 8;
 const SAVE_KEY = "wocable-progress";
+const WORDS_KEY = "wocable-words";
+const OLD_VOCAB_KEY = "wocable-vocab";
 let count = 0;
 
 let lastWord = null;
@@ -28,7 +30,7 @@ function loadProgress(){
     return text ? JSON.parse(text) : {};
   } catch (err) {
     console.error("Load old saving failed:", err);
-    return{};
+    return {};
   }
 }
 
@@ -43,7 +45,7 @@ function boxFrom(word){
   return target ? target.box : 1;
 }
 
-//Calculates new box of word according to amout of guesses
+//Calculates new box of word according to amount of guesses
 function changeBox(word, numGuesses, win){
   const key = word.toLowerCase();
   const oldBox = boxFrom(key);
@@ -59,12 +61,10 @@ function changeBox(word, numGuesses, win){
   progress[key] = { box: newBox };
   saveProgress();
   return { oldBox, newBox };
-
 }
 
-
 //weighting of the 8 boxes
-const WEIGHTING = [20,14,10,7,5,3,2,1]
+const WEIGHTING = [20, 14, 10, 7, 5, 3, 2, 1];
 
 function pickWord() {
   //puts all words in array but last word to prevent picking same word again
@@ -74,19 +74,19 @@ function pickWord() {
   //sort words in candidat array according to their boxes
   const boxes = Array.from({ length: NUM_BOXES }, () => []);
   for (const w of candidat) {
-    boxes[boxFrom(w.target) - 1]. push(w);
+    boxes[boxFrom(w.target) - 1].push(w);
   }
 
   //count sum of weight from all boxes with words
-  let sum =0;
+  let sum = 0;
   for (let i = 0; i < NUM_BOXES; i++){
     if (boxes[i].length > 0) sum += WEIGHTING[i];
   }
 
   //pick box according to weight
   let r = Math.random() * sum;
-  for(let i = 0; i < NUM_BOXES; i++) {
-    if(boxes[i].length === 0) continue;
+  for (let i = 0; i < NUM_BOXES; i++) {
+    if (boxes[i].length === 0) continue;
     r -= WEIGHTING[i];
     if (r < 0) {
       const list = boxes[i];
@@ -97,12 +97,12 @@ function pickWord() {
 
 //count words in boxes
 function updateView(){
-  const count = Array(NUM_BOXES).fill(0);
+  const counts = Array(NUM_BOXES).fill(0);
   for (const w of words){
-    count[boxFrom(w.target) - 1] ++;
+    counts[boxFrom(w.target) - 1]++;
   }
-  for (let i=0; i< NUM_BOXES; i++){
-    document.querySelector(`#box-${i + 1} b`).textContent = count[i];
+  for (let i = 0; i < NUM_BOXES; i++){
+    document.querySelector(`#box-${i + 1} b`).textContent = counts[i];
   }
 }
 
@@ -123,7 +123,7 @@ function newGame(){
   locked = false;
   count = 0;
 
-  document.querySelector("#hint").textContent = "Übersetze: " + pick.hint;
+  document.querySelector("#hint").textContent = "Translate: " + pick.hint;
   document.querySelector("#board").innerHTML = "";
   document.querySelector("#msg").textContent = "";
   document.querySelector("#guess").value = "";
@@ -131,21 +131,21 @@ function newGame(){
 }
 
 function endOfGame(titel, oldBox, newBox) {
-    locked = true;
-    document.querySelector("#correct-title").textContent = titel;
-    document.querySelector("#correct-text").textContent = pick.hint + " -> " + secret;
-    document.querySelector("#correct").showModal();
-    document.querySelector("#correct-box").textContent = "Box " + oldBox + " -> Box " + newBox;
+  locked = true;
+  document.querySelector("#correct-title").textContent = titel;
+  document.querySelector("#correct-text").textContent = pick.hint + " -> " + secret;
+  document.querySelector("#correct").showModal();
+  document.querySelector("#correct-box").textContent = "Box " + oldBox + " -> Box " + newBox;
 }
 
-
 function guessing() {
-  if(locked) return;
+  if (locked) return;
   const input = document.querySelector("#guess");
-  const guess = input.value.toLowerCase().trim();
+  // only the target is compared, exactly as written in the word list
+  const guess = input.value.trim();
 
   if (guess.length === 0) {
-    document.querySelector("#msg").textContent = "Geb ein Wort ein";
+    document.querySelector("#msg").textContent = "Enter a word";
     return;
   }
 
@@ -154,7 +154,7 @@ function guessing() {
   const left = secret.split("");
 
   // Checks for correct letters
-  for (let i= 0; i < n; i++){
+  for (let i = 0; i < n; i++){
     if (guess[i] === secret[i]) {
       result[i] = "correct";
       left[i] = null;
@@ -162,39 +162,37 @@ function guessing() {
   }
 
   // Checks for letters in word but wrong position
-  for (let i= 0; i < n; i++){
+  for (let i = 0; i < n; i++){
     if (guess[i] === secret[i]) continue;
 
-    const j = left.indexOf(guess[i])
+    const j = left.indexOf(guess[i]);
     if (j !== -1) {
       result[i] = "present";
       left[j] = null;
-     }
+    }
   }
 
   //builds html
-  let html = ""
-  for(let i = 0; i < n; i++) {
+  let html = "";
+  for (let i = 0; i < n; i++) {
     html += `<span class="${result[i]}">${guess[i]}</span>`;
   }
-  
+
   document.querySelector("#board").innerHTML += "<p>" + html + "</p>";
 
   count++;
   input.value = "";
   input.focus();
 
-  // right word. show window with both words and button for start next game
+  // right word or out of tries: show window with both words and button for next game
   if (guess === secret || count >= MAX_TRY) {
     const win = guess === secret;
-    const {oldBox, newBox} = changeBox(secret, count, guess === secret);
+    const { oldBox, newBox } = changeBox(secret, count, win);
     updateView();
-    endOfGame(win ? "That was correct!" : "For next time. It's:", oldBox,newBox);
+    endOfGame(win ? "That was correct!" : "For next time. It's:", oldBox, newBox);
   }
 }
 
- 
-    
 //run with click
 document.querySelector("#go").onclick = guessing;
 
@@ -208,8 +206,96 @@ document.querySelector("#guess").addEventListener("keydown", (event) => {
 });
 
 //new Game with click
-document.querySelector("#correct").addEventListener("close", newGame)
+document.querySelector("#correct").addEventListener("close", newGame);
 
+//---------- vocabulary input ----------
+
+//one pair per line: hint ; solution  (separator: semicolon or tab)
+function parseVocab(text) {
+  const result = [];
+  for (const line of text.split("\n")) {
+    const m = line.match(/^(.*?)(?:\t|;)(.*)$/);
+    if (m && m[1].trim() && m[2].trim()) {
+      result.push({ hint: m[1].trim(), target: m[2].trim() });
+    }
+  }
+  return result;
+}
+
+//save the whole word list
+function saveWords() {
+  localStorage.setItem(WORDS_KEY, JSON.stringify(words));
+}
+
+//load saved word list. Without a saved list the default list stays
+function loadWords() {
+  try {
+    const text = localStorage.getItem(WORDS_KEY);
+    if (text) {
+      const list = JSON.parse(text);
+      if (Array.isArray(list) && list.length) words = list;
+      return;
+    }
+    // one-time migration of the old raw text
+    const old = localStorage.getItem(OLD_VOCAB_KEY);
+    if (old) {
+      const parsed = parseVocab(old);
+      if (parsed.length) {
+        words = parsed;
+        saveWords();
+      }
+      localStorage.removeItem(OLD_VOCAB_KEY);
+    }
+  } catch (err) {
+    console.error("Load words failed:", err);
+  }
+}
+
+//listeners for the vocabulary dialog
+document.querySelector("#open-vocab").addEventListener("click", (e) => {
+  e.preventDefault();
+  document.querySelector("#vocab-text").value = "";
+  document.querySelector("#vocab-msg").textContent = "";
+  document.querySelector("#vocab-dialog").showModal();
+});
+document.querySelector("#vocab-cancel").addEventListener("click", () => {
+  document.querySelector("#vocab-dialog").close();
+});
+
+//add new words, skip words that already exist
+document.querySelector("#vocab-save").addEventListener("click", () => {
+  const parsed = parseVocab(document.querySelector("#vocab-text").value);
+  const msg = document.querySelector("#vocab-msg");
+  if (!parsed.length) {
+    msg.textContent = "No valid lines found.";
+    return;
+  }
+
+
+  const known = new Set(words.map((w) => w.target.toLowerCase()));
+  const fresh = [];
+  let skipped = 0;
+  for (const w of parsed) {
+    const key = w.target.toLowerCase();
+    if (known.has(key)) {
+      skipped++;
+      continue;
+    }
+    known.add(key);
+    fresh.push(w);
+  }
+
+  if (fresh.length > 0) {
+    words.push(...fresh);
+    saveWords();
+  }
+  document.querySelector("#vocab-text").value = "";
+  msg.textContent = fresh.length + " added, " + skipped + " already in the list.";
+  updateView();
+});
+
+//---------- start ----------
+loadWords();
 buildView();
 updateView();
-newGame ();
+newGame();
