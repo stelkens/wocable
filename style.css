@@ -32,6 +32,16 @@ span {
   gap: 6xp;
 }
 
+#list-table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+#list-table th,
+#list-table td {
+  text-align: left;
+  padding: 4px 10px;
+}
 
 
 dialog {

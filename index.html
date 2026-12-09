@@ -28,15 +28,59 @@
     </form>
   </dialog>
 
-  <a href="#" id="open-vocab">Enter new vocables</a>
+  <a href="#" id="open-vocab">Add Vocabulary</a>
 
   <dialog id="vocab-dialog">
-	<h3>Vocable list</h3>
-	<p>Per line: <code>word ; translation</code> (Separater: ; , or Tab)</p>
+	<h3>Add Vocabulary</h3>
+	<p>Per line: <code>word ; translation</code> (Separater: ; or Tab)</p>
 	<textarea id="vocab-text" rows="12" cols="40"></textarea>
 	<p id="vocab-msg"></p>
-	<button id="vocab-save">save</button>
+	<button id="vocab-save">add</button>
 	<button id="vocab-cancel">cancel</button>
+</dialog>
+
+<a href="#" id="open-list">Show all words</a>
+
+<dialog id="list-dialog">
+  <h3 id="list-title">All words</h3>
+  <p id="list-msg"></p>
+
+  <div>
+    <label>Sort by
+      <select id="list-sort">
+        <option value="hint">Hint A-Z</option>
+        <option value="target">Answer A-Z</option>
+        <option value="box-asc">Box 0-8</option>
+        <option value="box-desc">Box 8-0</option>
+      </select>
+    </label>
+    <input id="list-search" type="search" placeholder="Search...">
+  </div>
+
+  <div style="max-height: 50vh; overflow: auto;">
+    <table id="list-table"></table>
+  </div>
+
+  <div>
+    <button id="list-edit">Edit</button>
+    <button id="list-delete">Delete</button>
+    <button id="list-close">Close</button>
+    <button id="list-delete-confirm" hidden>Delete selected (0)</button>
+    <button id="list-save" hidden>Save all</button>
+    <button id="list-cancel" hidden>Cancel</button>
+  </div>
+</dialog>
+
+<a href="#" id="open-new">Learn new words</a>
+<span id="new-status"></span>
+
+<dialog id="new-dialog">
+  <h3 id="new-title"></h3>
+  <p id="new-progress"></p>
+  <div id="new-content"></div>
+  <p id="new-msg"></p>
+  <button id="new-next">Next</button>
+  <button id="new-stop">Stop</button>
 </dialog>
 
 	<script src="script.js"></script>
