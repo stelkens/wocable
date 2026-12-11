@@ -3,9 +3,11 @@
 <head>
   <title>Wocable</title>
   <link rel="stylesheet" href="style.css">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
 </head>
 
 <body>
+
   <div id="layout">
     <main id="game">
       <h1>Wocable</h1>
@@ -13,11 +15,10 @@
       <input id="guess">
       <button id="go">Check</button>
       <p id="msg"></p>
-      <div id="board"></div>
+  <div id="board"></div>
     </main>
      <aside id="boxView"></aside>
   </div>
-
 
   <dialog id="correct">
     <h2 id="correct-title">Correct!</h2>
@@ -31,61 +32,83 @@
   <a href="#" id="open-vocab">Add Vocabulary</a>
 
   <dialog id="vocab-dialog">
-	<h3>Add Vocabulary</h3>
-	<p>Per line: <code>word ; translation</code> (Separater: ; or Tab)</p>
-	<textarea id="vocab-text" rows="12" cols="40"></textarea>
-	<p id="vocab-msg"></p>
-	<div style="display: flex; justify-content: space-between;">
-  <button id="vocab-cancel">Cancel</button>
-  <button id="vocab-save">Add</button>
-</div>
-</dialog>
+	  <h3>Add Vocabulary</h3>
+	  <p>Per line: <code>word ; translation</code> (Separater: ; or Tab)</p>
+    <div>
+      <label>Topic <input id="vocab-topic" list="topic-list" placeholder="e.g. Body1"></label>
+      <datalist id="topic-list"></datalist>
+    </div>
+	  <textarea id="vocab-text" rows="12" cols="40"></textarea>
+	  <p id="vocab-msg"></p>
+	  <div style="display: flex; justify-content: space-between;">
+      <button id="vocab-cancel">Cancel</button>
+      <button id="vocab-save">Add</button>
+    </div>
+  </dialog>
 
-<a href="#" id="open-list">Show all words</a>
+  <a href="#" id="open-list">Show all words</a>
 
-<dialog id="list-dialog">
-  <h3 id="list-title">All words</h3>
-  <p id="list-msg"></p>
+  <dialog id="list-dialog">
+    <h3 id="list-title">All words</h3>
+    <p id="list-msg"></p>
 
-  <div>
-    <label>Sort by
-      <select id="list-sort">
-        <option value="hint">Hint A-Z</option>
-        <option value="target">Answer A-Z</option>
-        <option value="box-asc">Box 0-8</option>
-        <option value="box-desc">Box 8-0</option>
-      </select>
-    </label>
-    <input id="list-search" type="search" placeholder="Search...">
-  </div>
+    <div>
+      <label>Sort by
+        <select id="list-sort">
+          <option value="hint">Hint A-Z</option>
+          <option value="target">Answer A-Z</option>
+          <option value="box-asc">Box 0-8</option>
+          <option value="box-desc">Box 8-0</option>
+          <option value="topic">Topic A-Z</option>
+        </select>
+      </label>
+      <input id="list-search" type="search" placeholder="Search...">
+    </div>
 
-  <div style="max-height: 50vh; overflow: auto;">
-    <table id="list-table"></table>
-  </div>
+    <div style="max-height: 50vh; overflow: auto;">
+      <table id="list-table"></table>
+    </div>
 
-  <div>
-    <button id="list-edit">Edit</button>
-    <button id="list-delete">Delete</button>
-    <button id="list-close">Close</button>
-    <button id="list-delete-confirm" hidden>Delete selected (0)</button>
-    <button id="list-save" hidden>Save all</button>
-    <button id="list-cancel" hidden>Cancel</button>
-  </div>
-</dialog>
+    <div>
+      <button id="list-edit">Edit</button>
+      <button id="list-delete">Delete</button>
+      <button id="list-close">Close</button>
+      <button id="list-delete-confirm" hidden>Delete selected (0)</button>
+      <button id="list-save" hidden>Save all</button>
+      <button id="list-cancel" hidden>Cancel</button>
+    </div>
+  </dialog>
 
-<a href="#" id="open-new">New words</a>
-<span id="new-status"></span>
+  <a href="#" id="open-new">New words</a>
+  <span id="new-status"></span>
 
-<dialog id="new-dialog">
-  <h3 id="new-title"></h3>
-  <p id="new-progress"></p>
-  <div id="new-content"></div>
-  <p id="new-msg"></p>
-  <div style="display: flex; justify-content: space-between;">
-    <button id="new-stop">Stop</button>
-    <button id="new-next">Next</button>
-  </div>
-</dialog>
+  <dialog id="new-dialog">
+    <h3 id="new-title"></h3>
+    <p id="new-progress"></p>
+    <div id="new-content"></div>
+    <p id="new-msg"></p>
+    <div style="display: flex; justify-content: space-between;">
+      <button id="new-stop">Stop</button>
+      <button id="new-next">Next</button>
+    </div>
+  </dialog>
+
+  <a href="#" id="open-backup">Backup</a>
+
+  <dialog id="backup-dialog">
+    <h3>Backup</h3>
+    <p>Export creates a text with all your words and progress. Import replaces everything with a backup.</p>
+    <textarea id="backup-text" rows="10"></textarea>
+    <p id="backup-msg"></p>
+    <input type="file" id="backup-file" accept=".json,application/json">
+    <div style="display: flex; justify-content: space-between;">
+      <button id="backup-close">Close</button>
+      <span>
+        <button id="backup-export">Export</button>
+        <button id="backup-import">Import</button>
+      </span>
+    </div>
+  </dialog>
 
 	<script src="script.js"></script>
 </body>

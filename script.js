@@ -17,6 +17,10 @@ const SAVE_KEY = "wocable-progress";
 const WORDS_KEY = "wocable-words";
 const OLD_VOCAB_KEY = "wocable-vocab";
 const BOX0_MIGRATION_KEY = "wocable-box0-migrated";
+const TOPIC_MIN = 5;                       // a topic needs at least this many words
+const TOPIC_MAX = 15;                      // and holds at most this many words
+const DEFAULT_TOPIC = "Grundwortschatz";   // topic for words that have none yet
+const BACKUP_VERSION = 1;                  // format number of the backup file
 let count = 0;
 
 let lastWord = null;
@@ -279,7 +283,9 @@ function cleanWord(w) {
   const strip = (s) => String(s || "").replace(/^[\s;]+|[\s;]+$/g, "");
   const hint = strip(w.hint);
   const target = strip(w.target);
-  return hint && target ? { hint, target } : null;
+  const topic = strip(w.topic).replace(/\s+/g, " ");   // may be empty for old words
+  if (!hint || !target) return null;
+  return topic ? { hint, target, topic } : { hint, target };
 }
 
 // Saves the complete word list as JSON in the browser, so it survives a page reload.
@@ -320,11 +326,91 @@ function loadWords() {
   }
 }
 
+// ----- topics -----
+// Every word belongs to one topic (a group like "Body1"). The map will later use topics as waypoints.
+// A topic is just a name stored on the words. Names are compared without upper/lower case.
+
+// All topic names in the order they first appear in the word list.
+function topicNames() {
+  const seen = new Set();
+  const names = [];
+  for (const w of words) {
+    const key = w.topic.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      names.push(w.topic);
+    }
+  }
+  return names;
+}
+
+// All words of one topic (name compared without upper/lower case).
+function wordsInTopic(name) {
+  const key = name.toLowerCase();
+  return words.filter((w) => w.topic.toLowerCase() === key);
+}
+
+// Map from lower-case topic name to its spelling, so "body1" can be matched to the existing "Body1".
+function topicSpelling() {
+  return new Map(topicNames().map((n) => [n.toLowerCase(), n]));
+}
+
+// Cleans a typed topic name (extra spaces removed) and returns the spelling that already exists,
+// if there is one. New names are added to the map, so the next call in the same batch agrees.
+// Returns "" for an empty name.
+function canonicalTopic(raw, spelling) {
+  const t = String(raw || "").replace(/\s+/g, " ").trim();
+  if (!t) return "";
+  const key = t.toLowerCase();
+  if (!spelling.has(key)) spelling.set(key, t);
+  return spelling.get(key);
+}
+
+// Gives every word without a topic one. Old words are split into groups of TOPIC_MAX:
+// "Grundwortschatz", "Grundwortschatz 2", ... in the order of the list.
+function ensureTopics() {
+  const missing = words.filter((w) => !w.topic);
+  if (missing.length === 0) return;
+  missing.forEach((w, i) => {
+    const n = Math.floor(i / TOPIC_MAX);
+    w.topic = n === 0 ? DEFAULT_TOPIC : DEFAULT_TOPIC + " " + (n + 1);
+  });
+  saveWords();
+}
+
+// Text about topics that have too few words, or "" if everything is fine.
+function topicWarning() {
+  const small = topicNames()
+    .map((n) => [n, wordsInTopic(n).length])
+    .filter(([, c]) => c < TOPIC_MIN);
+  if (small.length === 0) return "";
+  return "Topics with fewer than " + TOPIC_MIN + " words: " +
+    small.map(([n, c]) => n + " (" + c + ")").join(", ") + ".";
+}
+
+// Fills the suggestion list of all topic fields (the <datalist id="topic-list">).
+function updateTopicList() {
+  const list = document.querySelector("#topic-list");
+  if (!list) return;
+  list.innerHTML = "";
+  for (const n of topicNames()) {
+    const option = document.createElement("option");
+    option.value = n;
+    list.appendChild(option);
+  }
+}
+
+let lastAddTopic = null;   // topic used for the last "Add words", suggested next time
+
 // Click on "Add words": clear the text field and the message, then open the dialog.
 document.querySelector("#open-vocab").addEventListener("click", (e) => {
   e.preventDefault();   // the link has href="#", so stop the page from jumping to the top
   document.querySelector("#vocab-text").value = "";
   document.querySelector("#vocab-msg").textContent = "";
+  updateTopicList();
+  // suggest the topic of the last add, or the topic of the newest word
+  document.querySelector("#vocab-topic").value =
+    lastAddTopic || (words.length ? words[words.length - 1].topic : DEFAULT_TOPIC);
   document.querySelector("#vocab-dialog").showModal();
 });
 
@@ -333,11 +419,18 @@ document.querySelector("#vocab-cancel").addEventListener("click", () => {
   document.querySelector("#vocab-dialog").close();
 });
 
-// Click on "Add": parse the text and add only words that are not in the list yet.
-// Existing words are skipped, so their boxes (progress) are never reset.
+// Click on "Add": parse the text and add the new words to the chosen topic.
+// - Words that already exist (in any topic) are skipped, so their boxes are never reset.
+// - A topic holds at most TOPIC_MAX words. Words that do not fit stay in the text field,
+//   so they can be added to another topic right away.
 document.querySelector("#vocab-save").addEventListener("click", () => {
-  const parsed = parseVocab(document.querySelector("#vocab-text").value);
   const msg = document.querySelector("#vocab-msg");
+  const topic = canonicalTopic(document.querySelector("#vocab-topic").value, topicSpelling());
+  if (!topic) {
+    msg.textContent = "Please enter a topic.";
+    return;
+  }
+  const parsed = parseVocab(document.querySelector("#vocab-text").value);
   if (!parsed.length) {
     msg.textContent = "No valid lines found.";
     return;
@@ -345,8 +438,10 @@ document.querySelector("#vocab-save").addEventListener("click", () => {
 
   // set of all targets we already have (lower case, so "House" and "house" count as the same word)
   const known = new Set(words.map((w) => w.target.toLowerCase()));
-  const fresh = [];   // words that are really new
-  let skipped = 0;    // words that already exist
+  const room = TOPIC_MAX - wordsInTopic(topic).length;   // free places left in this topic
+  const fresh = [];     // words that are added now
+  const leftover = [];  // new words that do not fit into the topic
+  let skipped = 0;      // words that already exist
   for (const w of parsed) {
     const key = w.target.toLowerCase();
     if (known.has(key)) {
@@ -354,7 +449,8 @@ document.querySelector("#vocab-save").addEventListener("click", () => {
       continue;
     }
     known.add(key);   // also catches duplicates inside the pasted text itself
-    fresh.push(w);
+    if (fresh.length >= room) leftover.push(w);
+    else fresh.push({ hint: w.hint, target: w.target, topic });
   }
 
   // only touch the stored list if something was actually added
@@ -362,8 +458,21 @@ document.querySelector("#vocab-save").addEventListener("click", () => {
     words.push(...fresh);
     saveWords();
   }
-  document.querySelector("#vocab-text").value = "";   // empty the field for the next paste
-  msg.textContent = fresh.length + " added to box 0, " + skipped + " already in the list.";
+  lastAddTopic = topic;
+  document.querySelector("#vocab-topic").value = topic;   // shows the spelling that is really used
+  // empty the field, but keep the words that did not fit
+  document.querySelector("#vocab-text").value = leftover.map((w) => w.hint + ";" + w.target).join("\n");
+
+  const n = wordsInTopic(topic).length;
+  const parts = [fresh.length + ' added to "' + topic + '" (box 0)'];
+  if (skipped) parts.push(skipped + " already in the list");
+  if (leftover.length) {
+    parts.push(leftover.length + " did not fit (a topic holds max " + TOPIC_MAX +
+      " words). They stay in the field: choose another topic and click Add again");
+  }
+  msg.textContent = parts.join(", ") + '. "' + topic + '" now has ' + n + "/" + TOPIC_MAX +
+    " words" + (n < TOPIC_MIN ? " (at least " + TOPIC_MIN + " needed)" : "") + ".";
+  updateTopicList();
   updateView();   // refresh the box counters on the side
 });
 
@@ -393,7 +502,8 @@ function visibleWords() {
   const q = document.querySelector("#list-search").value.trim().toLowerCase();
   const sort = document.querySelector("#list-sort").value;
   const list = words.filter((w) =>
-    !q || w.hint.toLowerCase().includes(q) || w.target.toLowerCase().includes(q));
+    !q || w.hint.toLowerCase().includes(q) || w.target.toLowerCase().includes(q) ||
+    w.topic.toLowerCase().includes(q));
 
   // alphabetical comparison that ignores upper/lower case and handles umlauts
   const alpha = (a, b) => a.localeCompare(b, undefined, { sensitivity: "base" });
@@ -401,6 +511,7 @@ function visibleWords() {
   list.sort((a, b) => {
     if (sort === "hint") return alpha(a.hint, b.hint);
     if (sort === "target") return alpha(a.target, b.target);
+    if (sort === "topic") return alpha(a.topic, b.topic) || alpha(a.hint, b.hint);
     const diff = boxFrom(a.target) - boxFrom(b.target);   // sort by box number
     // words in the same box are ordered alphabetically by their answer
     return (sort === "box-desc" ? -diff : diff) || alpha(a.target, b.target);
@@ -421,6 +532,7 @@ function addCell(tr, content, tag) {
 // Called when the dialog opens, when the mode changes and when sorting/searching changes.
 function renderList() {
   shownWords = visibleWords();
+  updateTopicList();   // suggestions for the topic fields of the edit mode
   rowChecks = [];
   editRows = [];
   selectAllBox = null;
@@ -451,6 +563,7 @@ function renderList() {
   }
   addCell(head, "Hint", "th");
   addCell(head, "Answer", "th");
+  addCell(head, "Topic", "th");
   addCell(head, "Box", "th");
   table.appendChild(head);
 
@@ -477,16 +590,21 @@ function renderList() {
       hintInput.value = w.hint;
       const targetInput = document.createElement("input");
       targetInput.value = w.target;
-      editRows.push({ w, hintInput, targetInput });
+      const topicInput = document.createElement("input");
+      topicInput.value = w.topic;
+      topicInput.setAttribute("list", "topic-list");   // suggests the existing topics
+      editRows.push({ w, hintInput, targetInput, topicInput });
       addCell(tr, hintInput);
       addCell(tr, targetInput);
+      addCell(tr, topicInput);
     } else {
       addCell(tr, w.hint);
       addCell(tr, w.target);
+      addCell(tr, w.topic);
     }
 
     // the box is display only; it changes by playing the game
-    addCell(tr, "Box " + boxFrom(w.target));
+    addCell(tr, String(boxFrom(w.target)));   // just the number; the column header says "Box"
     table.appendChild(tr);
   }
 
@@ -550,7 +668,7 @@ function deleteSelected() {
   listChanged = true;
   updateView();   // refresh the box counters on the side
   setMode("view");
-  listMessage("Deleted " + n + " word(s).");
+  listMessage(("Deleted " + n + " word(s). " + topicWarning()).trim());
 }
 
 // Saves all edits of the edit mode at once.
@@ -561,21 +679,26 @@ function saveAll() {
   for (const r of editRows) {
     r.hintInput.style.outline = "";
     r.targetInput.style.outline = "";
+    r.topicInput.style.outline = "";
   }
 
   // --- step 1: validate ---
   const newHint = new Map();     // word object -> hint after saving
   const newTarget = new Map();   // word object -> answer after saving
+  const newTopic = new Map();    // word object -> topic after saving
+  const spelling = topicSpelling();   // so "body1" becomes "Body1" if that topic already exists
   for (const r of editRows) {
     const hint = r.hintInput.value.trim();
     const target = r.targetInput.value.trim();
-    if (!hint || !target) {
-      (!hint ? r.hintInput : r.targetInput).style.outline = "2px solid red";
-      listMessage("Hint and answer must not be empty.");
+    const topic = canonicalTopic(r.topicInput.value, spelling);
+    if (!hint || !target || !topic) {
+      (!hint ? r.hintInput : !target ? r.targetInput : r.topicInput).style.outline = "2px solid red";
+      listMessage("Hint, answer and topic must not be empty.");
       return;
     }
     newHint.set(r.w, hint);
     newTarget.set(r.w, target);
+    newTopic.set(r.w, topic);
   }
 
   // answers must stay unique across the WHOLE list (also against words that are not shown)
@@ -593,10 +716,27 @@ function saveAll() {
     seen.set(key, w);
   }
 
+  // no topic may end up with more than TOPIC_MAX words
+  const topicCount = new Map();   // lower-case topic -> number of words after saving
+  for (const w of words) {
+    const t = (newTopic.get(w) || w.topic).toLowerCase();
+    topicCount.set(t, (topicCount.get(t) || 0) + 1);
+  }
+  for (const [t, n] of topicCount) {
+    if (n > TOPIC_MAX) {
+      for (const r of editRows) {
+        if (newTopic.get(r.w).toLowerCase() === t) r.topicInput.style.outline = "2px solid red";
+      }
+      listMessage('Topic "' + (spelling.get(t) || t) + '" would have ' + n + " words (max " + TOPIC_MAX + ").");
+      return;
+    }
+  }
+
   // --- step 2: apply ---
-  // rows where hint or answer really changed (case differences count as a change)
+  // rows where hint, answer or topic really changed (case differences count as a change)
   const changed = editRows.filter((r) =>
-    newHint.get(r.w) !== r.w.hint || newTarget.get(r.w) !== r.w.target);
+    newHint.get(r.w) !== r.w.hint || newTarget.get(r.w) !== r.w.target ||
+    newTopic.get(r.w) !== r.w.topic);
   if (changed.length === 0) {
     setMode("view");
     listMessage("No changes.");
@@ -613,7 +753,7 @@ function saveAll() {
   renamed.forEach((r, i) => {
     const key = newTarget.get(r.w).toLowerCase();
     if (savedBoxes[i]) progress[key] = savedBoxes[i];
-    else delete progress[key];   // word was in box 1 (no entry): don't inherit an old entry
+    else delete progress[key];   // word was in box 0 (no entry): don't inherit an old entry
   });
 
   for (const r of changed) {
@@ -621,6 +761,7 @@ function saveAll() {
     if (lastWord === r.w.target) lastWord = newTarget.get(r.w);
     r.w.hint = newHint.get(r.w);
     r.w.target = newTarget.get(r.w);
+    r.w.topic = newTopic.get(r.w);
   }
 
   saveProgress();
@@ -628,7 +769,7 @@ function saveAll() {
   listChanged = true;
   updateView();
   setMode("view");
-  listMessage("Saved " + changed.length + " change(s).");
+  listMessage(("Saved " + changed.length + " change(s). " + topicWarning()).trim());
 }
 
 // Click on "All words": reset search, show the read-only view and open the dialog.
@@ -637,7 +778,7 @@ document.querySelector("#open-list").addEventListener("click", (e) => {
   listChanged = false;
   document.querySelector("#list-search").value = "";
   setMode("view");
-  listMessage("");
+  listMessage(topicWarning());   // e.g. a topic that has fewer than 5 words
   listDialog.showModal();
 });
 
@@ -679,25 +820,26 @@ let session = null;
 // "[open]" makes sure the layout only applies while a dialog is open.
 const newDialogStyle = document.createElement("style");
 newDialogStyle.textContent = `
-  #new-dialog, #vocab-dialog, #list-dialog {
+  #new-dialog, #vocab-dialog, #list-dialog, #backup-dialog {
     width: 100vw; height: 100vh; max-width: none; max-height: none;
     margin: 0; border: none; box-sizing: border-box; padding: 24px;
   }
-  #new-dialog[open], #vocab-dialog[open], #list-dialog[open] {
+  #new-dialog[open], #vocab-dialog[open], #list-dialog[open], #backup-dialog[open] {
     display: flex; flex-direction: column;
   }
-  #new-dialog > *, #vocab-dialog > *, #list-dialog > * {
+  #new-dialog > *, #vocab-dialog > *, #list-dialog > *, #backup-dialog > * {
     width: 100%; max-width: 720px; margin-left: auto; margin-right: auto; box-sizing: border-box;
   }
   #list-dialog > * { max-width: 900px; }   /* the table can use a bit more room */
-  #new-dialog button, #vocab-dialog button, #list-dialog button { font-size: 1.1em; padding: 8px 18px; }
+  #new-dialog button, #vocab-dialog button, #list-dialog button, #backup-dialog button { font-size: 1.1em; padding: 8px 18px; }
 
   /* new words */
   #new-content { flex: 1; overflow: auto; }
   #new-board { font-size: 1.6em; }
 
   /* add words: the text field grows to fill the free space */
-  #vocab-text { flex: 1; min-height: 40vh; font-size: 1.1em; resize: none; }
+  #vocab-text, #backup-text { flex: 1; min-height: 40vh; font-size: 1.1em; resize: none; }
+  #vocab-topic { font-size: 1.1em; margin-bottom: 10px; }
 
   /* all words: the table area grows and scrolls; the inline max-height from the HTML is overridden */
   #list-dialog > div[style*="overflow"] { flex: 1; max-height: none !important; }
@@ -705,6 +847,8 @@ newDialogStyle.textContent = `
   #list-dialog > div:first-of-type { margin-bottom: 10px; }   /* space between sort/search and the table */
   #list-table { width: 100%; font-size: 1.1em; border-collapse: collapse; }
   #list-table th, #list-table td { text-align: left; padding: 6px 10px; }
+  #list-table th:last-child, #list-table td:last-child { white-space: nowrap; }   /* keep the box number on one line */
+  @media (max-width: 600px) { #list-table th, #list-table td { padding: 6px 5px; } }
   #list-table input[type="text"], #list-table input:not([type]) { width: 100%; font-size: 1em; box-sizing: border-box; }
 `;
 document.head.appendChild(newDialogStyle);
@@ -757,14 +901,19 @@ function updateNewStatus() {
   document.querySelector("#new-status").textContent = !a.ok && countInBox(0) > 0 ? a.text : "";
 }
 
-// Takes the next words from box 0 in the order they were added (max NEW_SESSION_SIZE).
+// The topic for the next session: the first topic that still has words in box 0.
+function nextNewTopic() {
+  return topicNames().find((n) => wordsInTopic(n).some((w) => boxFrom(w.target) === 0)) || null;
+}
+
+// Takes the next words of the given topic from box 0 in the order they were added (max NEW_SESSION_SIZE).
 // A word is skipped if another chosen word has the same hint,
 // because that would make "connect the words" ambiguous.
-function pickSessionWords() {
+function pickSessionWords(topic) {
   const chosen = [];
   const hints = new Set();
   for (const w of words) {
-    if (boxFrom(w.target) !== 0) continue;
+    if (w.topic !== topic || boxFrom(w.target) !== 0) continue;
     const h = w.hint.toLowerCase();
     if (hints.has(h)) continue;
     hints.add(h);
@@ -783,7 +932,8 @@ document.querySelector("#open-new").addEventListener("click", (e) => {
     return;
   }
 
-  session = { words: pickSessionWords(), stage: 1, index: 0 };
+  const topic = nextNewTopic();
+  session = { topic, words: pickSessionWords(topic), stage: 1, index: 0 };
   newDialog.showModal();
   renderStage();
 });
@@ -795,7 +945,7 @@ function renderStage() {
   document.querySelector("#new-msg").textContent = "";
   document.querySelector("#new-progress").textContent = "";
   document.querySelector("#new-title").textContent =
-    "Stage " + session.stage + "/4: " + STAGE_NAMES[session.stage];
+    session.topic + " · Stage " + session.stage + "/4: " + STAGE_NAMES[session.stage];
 
   const next = document.querySelector("#new-next");
   next.hidden = false;
@@ -1130,6 +1280,14 @@ function finishSession() {
     line.textContent = w.hint + "  →  " + w.target;
     content.appendChild(line);
   }
+
+  // all words of the topic are learned: this is what will open the next path on the map
+  if (wordsInTopic(session.topic).every((w) => boxFrom(w.target) >= 1)) {
+    const done = document.createElement("p");
+    done.style.fontWeight = "bold";
+    done.textContent = 'Topic "' + session.topic + '" is complete!';
+    content.appendChild(done);
+  }
 }
 
 // Click on "Next": moves to the next word, the next exercise or the summary.
@@ -1164,6 +1322,136 @@ newDialog.addEventListener("close", () => {
   if (!pick) newGame();
 });
 
+//---------- backup: export and import ----------
+// Words and progress only live in the browser storage of THIS page address.
+// A backup is a text (JSON) with everything, so it can be saved, moved to another
+// device or another address (for example from CodePen to a new place) and restored.
+
+const backupDialog = document.querySelector("#backup-dialog");
+
+function backupMessage(text) {
+  document.querySelector("#backup-msg").textContent = text;
+}
+
+// Builds the backup text from the current words and progress.
+function buildBackup() {
+  return JSON.stringify({
+    app: "wocable",
+    version: BACKUP_VERSION,
+    exportedAt: new Date().toISOString(),
+    words,
+    progress
+  }, null, 1);
+}
+
+// Checks backup text. Returns {words, progress} on success, or {error: "..."}.
+// Nothing is changed here, so a broken backup can never damage the current data.
+function parseBackup(text) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch (err) {
+    return { error: "This is not a valid backup text." };
+  }
+  if (!data || data.app !== "wocable" || !Array.isArray(data.words)) {
+    return { error: "This does not look like a Wocable backup." };
+  }
+
+  // clean the words and drop duplicates (same answer, ignoring upper/lower case)
+  const seen = new Set();
+  const list = [];
+  for (const raw of data.words) {
+    const w = cleanWord(raw);
+    if (!w) continue;
+    const key = w.target.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    list.push(w);
+  }
+  if (list.length === 0) return { error: "The backup contains no words." };
+
+  // keep only valid box entries (whole numbers from 1 to NUM_BOXES)
+  const prog = {};
+  const src = data.progress && typeof data.progress === "object" ? data.progress : {};
+  for (const key of Object.keys(src)) {
+    const box = src[key] && src[key].box;
+    if (Number.isInteger(box) && box >= 1 && box <= NUM_BOXES) prog[key.toLowerCase()] = { box };
+  }
+  return { words: list, progress: prog };
+}
+
+// Click on "Backup": open the dialog with an empty field.
+document.querySelector("#open-backup").addEventListener("click", (e) => {
+  e.preventDefault();
+  document.querySelector("#backup-text").value = "";
+  backupMessage("");
+  backupDialog.showModal();
+});
+
+document.querySelector("#backup-close").addEventListener("click", () => backupDialog.close());
+
+// Click on "Export": show the backup text, try to download it as a file and to copy it.
+// Not every embedded page allows downloads, so the text always stays in the field to copy by hand.
+document.querySelector("#backup-export").addEventListener("click", async () => {
+  const text = buildBackup();
+  const field = document.querySelector("#backup-text");
+  field.value = text;
+  const done = [];
+
+  try {
+    const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "wocable-backup-" + new Date().toISOString().slice(0, 10) + ".json";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    done.push("file download started");
+  } catch (err) { /* no download possible here */ }
+
+  try {
+    await navigator.clipboard.writeText(text);
+    done.push("copied to the clipboard");
+  } catch (err) { /* clipboard not allowed here */ }
+
+  backupMessage("Backup created (" + words.length + " words): " +
+    (done.length ? done.join(", ") + ". " : "") +
+    "If nothing was saved, copy the text in the field and keep it in a file.");
+});
+
+// Choosing a file puts its text into the field. Importing is a separate click.
+document.querySelector("#backup-file").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  document.querySelector("#backup-text").value = await file.text();
+  backupMessage("File loaded. Click Import to restore it.");
+  e.target.value = "";   // allows choosing the same file again
+});
+
+// Click on "Import": replace ALL current words and progress with the backup.
+document.querySelector("#backup-import").addEventListener("click", () => {
+  const result = parseBackup(document.querySelector("#backup-text").value);
+  if (result.error) {
+    backupMessage(result.error);
+    return;
+  }
+  if (!confirm("Replace your current " + words.length + " words and all progress with the backup (" +
+      result.words.length + " words)?")) return;
+
+  words = result.words;
+  progress = result.progress;
+  ensureTopics();                                  // old backups may have words without topic
+  saveWords();
+  saveProgress();
+  localStorage.setItem(BOX0_MIGRATION_KEY, "1");   // the backup already has the box 0 system
+  lastWord = null;
+  lastAddTopic = null;
+  updateView();
+  newGame();
+  backupMessage("Imported " + words.length + " words.");
+});
+
 //---------- box 0 migration ----------
 // One-time step for the box 0 update: before this update, words without a saved
 // entry counted as box 1. Now they would count as box 0 (new words).
@@ -1184,9 +1472,10 @@ function migrateToBox0() {
 }
 
 //---------- start ----------
-// Order matters: load the saved words first, convert old progress to the box 0 system,
+// Order matters: load the saved words first, give them topics, convert old progress to the box 0 system,
 // then build the box overview, fill it with the counters and finally start the first round.
 loadWords();
+ensureTopics();    // every word needs a topic (old words get "Grundwortschatz")
 migrateToBox0();   // must run after loadWords() and before the first view/game
 buildView();
 updateView();
