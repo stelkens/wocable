@@ -160,12 +160,48 @@ function newGame(){
   document.querySelector("#guess").focus();
 }
 
-function endOfGame(titel, oldBox, newBox) {
+// Shows the result window after a word: colored title, the word pair in big letters,
+// and the box change as two chips with an arrow in between.
+function endOfGame(titel, oldBox, newBox, win) {
   locked = true;
+  const dialog = document.querySelector("#correct");
+  dialog.classList.toggle("win", win);    // the title bar is green after a win,
+  dialog.classList.toggle("lose", !win);  // and red after a miss (see style.css)
   document.querySelector("#correct-title").textContent = titel;
-  document.querySelector("#correct-text").textContent = pick.hint + " -> " + secret;
-  document.querySelector("#correct").showModal();
-  document.querySelector("#correct-box").textContent = "Box " + oldBox + " -> Box " + newBox;
+
+  // word pair "hint - answer". Everything is added as text, so no HTML can sneak in
+  const pair = document.querySelector("#correct-text");
+  pair.innerHTML = "";
+  const hintEl = document.createElement("span");
+  hintEl.className = "pair-hint";
+  hintEl.textContent = pick.hint;
+  const dash = document.createElement("span");
+  dash.className = "pair-dash";
+  dash.textContent = " - ";
+  const targetEl = document.createElement("span");
+  targetEl.className = "pair-target";
+  targetEl.textContent = secret;
+  pair.append(hintEl, dash, targetEl);
+
+  // box change: [Box 2] -> [Box 4]. The arrow is green when the word moved up, red when it moved down
+  const direction = newBox > oldBox ? "up" : newBox < oldBox ? "down" : "same";
+  const boxLine = document.querySelector("#correct-box");
+  boxLine.innerHTML = "";
+  const makeChip = (n) => {
+    const chip = document.createElement("span");
+    chip.className = "chip";
+    chip.textContent = "Box " + n;
+    return chip;
+  };
+  const arrow = document.createElement("span");
+  arrow.className = "arrow " + direction;
+  arrow.textContent = "→";
+  boxLine.append(makeChip(oldBox), arrow, makeChip(newBox));
+
+  document.querySelector("#correct-note").textContent =
+    direction === "up" ? "Moved up!" : direction === "down" ? "Moved down" : "Stays in this box";
+
+  dialog.showModal();
 }
 
 // Compares a guess with the secret word and returns one status per letter:
@@ -235,7 +271,7 @@ function guessing() {
     const win = guess === secret;
     const { oldBox, newBox } = changeBox(secret, count, win);
     updateView();
-    endOfGame(win ? "That was correct!" : "For next time. It's:", oldBox, newBox);
+    endOfGame(win ? "That was correct!" : "For next time. It's:", oldBox, newBox, win);
   }
 }
 
@@ -1445,9 +1481,26 @@ function migrateToBox0() {
   }
 }
 
+//---------- logo ----------
+// The logo is the word WOCABLE as letter tiles (colors are set in style.css).
+// Every element with the class "logo" (top bar and the big dialogs) gets the same tiles:
+// the W is light green ("logo-w"), all other tiles have the color of the page ("logo-rest").
+function buildLogos() {
+  document.querySelectorAll(".logo").forEach((el) => {
+    el.innerHTML = "";
+    "WOCABLE".split("").forEach((letter, i) => {
+      const tile = document.createElement("span");
+      tile.className = i === 0 ? "logo-w" : "logo-rest";
+      tile.textContent = letter;
+      el.appendChild(tile);
+    });
+  });
+}
+
 //---------- start ----------
 // Order matters: load the saved words first, give them topics, convert old progress to the box 0 system,
 // then build the box overview, fill it with the counters and finally start the first round.
+buildLogos();
 loadWords();
 ensureTopics();    // every word needs a topic (old words get "Grundwortschatz")
 migrateToBox0();   // must run after loadWords() and before the first view/game

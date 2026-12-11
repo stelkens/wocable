@@ -4,27 +4,31 @@
   <meta charset="utf-8">
   <title>Wocable</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- small icon in the browser tab: a green letter tile -->
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%233a3a3c'/%3E%3Crect x='8' y='8' width='48' height='48' rx='8' fill='green'/%3E%3Ctext x='32' y='47' font-size='38' font-weight='800' text-anchor='middle' font-family='Arial' fill='black'%3EW%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
 </head>
 
 <body>
 
-  <!-- menu: one button per function -->
-  <nav id="menu">
-    <!-- the bubble (#new-status) shows why "New words" is locked, or which topic is next, on hover -->
-    <span class="tip-wrap">
-      <button type="button" id="open-new">New words</button>
-      <span id="new-status" role="tooltip"></span>
-    </span>
-    <button type="button" id="open-vocab">Add Vocabulary</button>
-    <button type="button" id="open-list">Show all words</button>
-    <button type="button" id="open-backup">Backup</button>
-  </nav>
+  <!-- top bar: logo at the left, the three main functions in the middle (Backup is in the footer) -->
+  <header id="topbar">
+    <!-- the letter tiles are filled in by script.js (buildLogos) -->
+    <h1 class="logo" aria-label="Wocable"></h1>
+    <nav id="menu">
+      <button type="button" id="open-list">Show all words</button>
+      <button type="button" id="open-vocab">Add Vocabulary</button>
+      <!-- the bubble (#new-status) shows why "New words" is locked, or which topic is next, on hover -->
+      <span class="tip-wrap">
+        <button type="button" id="open-new">New words</button>
+        <span id="new-status" role="tooltip"></span>
+      </span>
+    </nav>
+  </header>
 
   <!-- the game: centered, the box overview sits at the side -->
   <div id="layout">
     <main id="game">
-      <h1>Wocable</h1>
       <p id="hint"></p>
       <input id="guess" autocomplete="off" spellcheck="false" autocapitalize="off">
       <div><button id="go">Check</button></div>
@@ -34,17 +38,24 @@
     <aside id="boxView"></aside>
   </div>
 
+  <footer id="footer">
+    <button type="button" id="open-backup">Backup</button>
+  </footer>
+
+  <!-- result window after a word: title, word pair, box change, next button -->
   <dialog id="correct">
     <h2 id="correct-title">Correct!</h2>
     <p id="correct-text"></p>
-    <p id="correct-box"></p>
+    <div id="correct-box"></div>
+    <p id="correct-note"></p>
     <form method="dialog">
-      <button>next word</button>
+      <button autofocus>Next word</button>
     </form>
   </dialog>
 
   <!-- add vocabulary -->
   <dialog id="vocab-dialog">
+    <div class="logo" role="img" aria-label="Wocable"></div>
     <h3>Add Vocabulary</h3>
     <div>
       <label>Topic <input id="vocab-topic" list="topic-list" placeholder="e.g. Body1"></label>
@@ -61,6 +72,7 @@
 
   <!-- all words -->
   <dialog id="list-dialog">
+    <div class="logo" role="img" aria-label="Wocable"></div>
     <h3 id="list-title">All words</h3>
     <p id="list-msg"></p>
 
@@ -93,6 +105,7 @@
 
   <!-- new words session (stage 1-4) -->
   <dialog id="new-dialog">
+    <div class="logo" role="img" aria-label="Wocable"></div>
     <h3 id="new-title"></h3>
     <p id="new-progress"></p>
     <div id="new-content"></div>
