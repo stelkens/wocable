@@ -119,7 +119,7 @@ function updateView(){
   for (let i = 0; i <= NUM_BOXES; i++){
     document.querySelector(`#box-${i} b`).textContent = counts[i];
   }
-  updateNewStatus();   //the "New words" link depends on how many words are in box 0 and box 1
+  updateNewStatus();   //the "New words" button depends on how many words are in box 0 and box 1
 }
 
 //build box overview
@@ -404,7 +404,7 @@ let lastAddTopic = null;   // topic used for the last "Add words", suggested nex
 
 // Click on "Add words": clear the text field and the message, then open the dialog.
 document.querySelector("#open-vocab").addEventListener("click", (e) => {
-  e.preventDefault();   // the link has href="#", so stop the page from jumping to the top
+  e.preventDefault();   // harmless for a button, keeps old links working
   document.querySelector("#vocab-text").value = "";
   document.querySelector("#vocab-msg").textContent = "";
   updateTopicList();
@@ -804,54 +804,16 @@ listDialog.addEventListener("close", () => {
 });
 
 //---------- new words session ----------
-// The "New words" link starts a learning session with a few words from box 0.
+// The "New words" button starts a learning session with a few words from box 0.
 // Stage 1: read out loud   Stage 2: connect the words
 // Stage 3: write the word  Stage 4: final test (the normal game)
 
 const NEW_SESSION_SIZE = 5;   // how many new words are learned per session
-const BOX1_LIMIT = 25;        // the link is locked when box 1 already has this many words
+const BOX1_LIMIT = 25;        // the button is locked when box 1 already has this many words
 const STAGE_NAMES = ["", "Read out loud", "Connect the words", "Write the word", "Final test"];
 
 const newDialog = document.querySelector("#new-dialog");
-let session = null;
-
-// Makes the three big dialogs (new words, add words, all words) fullscreen
-// with a centered, readable column. The style is added from here, so no extra CSS file is needed.
-// "[open]" makes sure the layout only applies while a dialog is open.
-const newDialogStyle = document.createElement("style");
-newDialogStyle.textContent = `
-  #new-dialog, #vocab-dialog, #list-dialog, #backup-dialog {
-    width: 100vw; height: 100vh; max-width: none; max-height: none;
-    margin: 0; border: none; box-sizing: border-box; padding: 24px;
-  }
-  #new-dialog[open], #vocab-dialog[open], #list-dialog[open], #backup-dialog[open] {
-    display: flex; flex-direction: column;
-  }
-  #new-dialog > *, #vocab-dialog > *, #list-dialog > *, #backup-dialog > * {
-    width: 100%; max-width: 720px; margin-left: auto; margin-right: auto; box-sizing: border-box;
-  }
-  #list-dialog > * { max-width: 900px; }   /* the table can use a bit more room */
-  #new-dialog button, #vocab-dialog button, #list-dialog button, #backup-dialog button { font-size: 1.1em; padding: 8px 18px; }
-
-  /* new words */
-  #new-content { flex: 1; overflow: auto; }
-  #new-board { font-size: 1.6em; }
-
-  /* add words: the text field grows to fill the free space */
-  #vocab-text, #backup-text { flex: 1; min-height: 40vh; font-size: 1.1em; resize: none; }
-  #vocab-topic { font-size: 1.1em; margin-bottom: 10px; }
-
-  /* all words: the table area grows and scrolls; the inline max-height from the HTML is overridden */
-  #list-dialog > div[style*="overflow"] { flex: 1; max-height: none !important; }
-  #list-dialog button { margin-right: 8px; }
-  #list-dialog > div:first-of-type { margin-bottom: 10px; }   /* space between sort/search and the table */
-  #list-table { width: 100%; font-size: 1.1em; border-collapse: collapse; }
-  #list-table th, #list-table td { text-align: left; padding: 6px 10px; }
-  #list-table th:last-child, #list-table td:last-child { white-space: nowrap; }   /* keep the box number on one line */
-  @media (max-width: 600px) { #list-table th, #list-table td { padding: 6px 5px; } }
-  #list-table input[type="text"], #list-table input:not([type]) { width: 100%; font-size: 1em; box-sizing: border-box; }
-`;
-document.head.appendChild(newDialogStyle);
+let session = null;   // {topic, words, stage 1-4, index (stage 1), pending/queue (stage 3-4)}
 
 // The hint is the most important word, so it is always the biggest text and bold.
 function hintElement(text) {
@@ -861,7 +823,7 @@ function hintElement(text) {
   el.style.fontWeight = "bold";
   el.style.margin = "0.3em 0";
   return el;
-}   // {words: [...5 word objects], stage: 1-4, index: position in stage 1}
+}
 
 // Returns a shuffled copy of a list (Fisher-Yates). The original list is not changed.
 function shuffle(list) {
@@ -883,22 +845,34 @@ function newWordsAvailability() {
   const fresh = countInBox(0);
   const box1 = countInBox(1);
   if (fresh === 0) {
-    return { ok: false, text: "No new words in box 0." };
+    return { ok: false, text: "No new words yet. Add some with \"Add Vocabulary\"." };
   }
   if (box1 >= BOX1_LIMIT) {
     return { ok: false, text: "Box 1 has " + box1 + " words. Practice those first (needs fewer than " + BOX1_LIMIT + ")." };
   }
-  return { ok: true, text: fresh + " new word(s) waiting." };
+  return { ok: true, text: fresh + " new words waiting." };
 }
 
-// Updates the "New words" link: the number in brackets is the amount of words in box 0.
-// If the link is locked because box 1 is full, the reason is shown next to it.
-// Called at the end of updateView(), so it is always up to date.
+// Updates the "New words" button and its bubble. Called at the end of updateView(), so it is always up to date.
+// - The number in brackets is the amount of words in box 0.
+// - The button looks dimmed ("locked") when no session can start.
+// - The bubble text (shown on hover, see style.css) says why it is locked, or which topic is next.
 function updateNewStatus() {
   const a = newWordsAvailability();
-  document.querySelector("#open-new").textContent = "New words (" + countInBox(0) + ")";
-  // no extra text when there are simply no new words; the "(0)" says it already
-  document.querySelector("#new-status").textContent = !a.ok && countInBox(0) > 0 ? a.text : "";
+  const button = document.querySelector("#open-new");
+  button.textContent = "New words (" + countInBox(0) + ")";
+  button.classList.toggle("locked", !a.ok);
+  document.querySelector("#new-status").textContent =
+    a.ok ? 'Next topic: "' + nextNewTopic() + '"' : a.text;
+}
+
+// Shows the bubble for a few seconds. Needed on touch screens, where there is no hover.
+let tipTimer = null;
+function flashTip() {
+  const tip = document.querySelector("#new-status");
+  tip.classList.add("show");
+  clearTimeout(tipTimer);
+  tipTimer = setTimeout(() => tip.classList.remove("show"), 4000);
 }
 
 // The topic for the next session: the first topic that still has words in box 0.
@@ -923,12 +897,12 @@ function pickSessionWords(topic) {
   return chosen;
 }
 
-// Click on "New words": start a session if allowed, otherwise show why not.
+// Click on "New words": start a session if allowed, otherwise show the reason in the bubble.
 document.querySelector("#open-new").addEventListener("click", (e) => {
   e.preventDefault();
   const a = newWordsAvailability();
   if (!a.ok) {
-    document.querySelector("#new-status").textContent = a.text;   // tell the user why it is locked
+    flashTip();   // tell the user why it is locked
     return;
   }
 
@@ -1121,7 +1095,7 @@ function promote(w) {
   session.pending = session.pending.filter((x) => x !== w);
   progress[w.target.toLowerCase()] = { box: 1 };
   saveProgress();
-  updateView();   // refresh the box counters and the "New words" link
+  updateView();   // refresh the box counters and the "New words" button
 }
 
 // Stage 3 and 4: shows the first word of the queue and lets the user guess it.

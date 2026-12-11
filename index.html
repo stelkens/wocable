@@ -1,23 +1,37 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
+  <meta charset="utf-8">
   <title>Wocable</title>
-  <link rel="stylesheet" href="style.css">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="style.css">
 </head>
 
 <body>
 
+  <!-- menu: one button per function -->
+  <nav id="menu">
+    <!-- the bubble (#new-status) shows why "New words" is locked, or which topic is next, on hover -->
+    <span class="tip-wrap">
+      <button type="button" id="open-new">New words</button>
+      <span id="new-status" role="tooltip"></span>
+    </span>
+    <button type="button" id="open-vocab">Add Vocabulary</button>
+    <button type="button" id="open-list">Show all words</button>
+    <button type="button" id="open-backup">Backup</button>
+  </nav>
+
+  <!-- the game: centered, the box overview sits at the side -->
   <div id="layout">
     <main id="game">
       <h1>Wocable</h1>
       <p id="hint"></p>
-      <input id="guess">
-      <button id="go">Check</button>
+      <input id="guess" autocomplete="off" spellcheck="false" autocapitalize="off">
+      <div><button id="go">Check</button></div>
       <p id="msg"></p>
-  <div id="board"></div>
+      <div id="board"></div>
     </main>
-     <aside id="boxView"></aside>
+    <aside id="boxView"></aside>
   </div>
 
   <dialog id="correct">
@@ -29,47 +43,45 @@
     </form>
   </dialog>
 
-  <a href="#" id="open-vocab">Add Vocabulary</a>
-
+  <!-- add vocabulary -->
   <dialog id="vocab-dialog">
-	  <h3>Add Vocabulary</h3>
-	  <p>Per line: <code>word ; translation</code> (Separater: ; or Tab)</p>
+    <h3>Add Vocabulary</h3>
     <div>
       <label>Topic <input id="vocab-topic" list="topic-list" placeholder="e.g. Body1"></label>
       <datalist id="topic-list"></datalist>
     </div>
-	  <textarea id="vocab-text" rows="12" cols="40"></textarea>
-	  <p id="vocab-msg"></p>
-	  <div style="display: flex; justify-content: space-between;">
+    <p>Per line: <code>word ; translation</code> (Separator: ; or Tab)</p>
+    <textarea id="vocab-text" rows="12" cols="40"></textarea>
+    <p id="vocab-msg"></p>
+    <div class="actions">
       <button id="vocab-cancel">Cancel</button>
       <button id="vocab-save">Add</button>
     </div>
   </dialog>
 
-  <a href="#" id="open-list">Show all words</a>
-
+  <!-- all words -->
   <dialog id="list-dialog">
     <h3 id="list-title">All words</h3>
     <p id="list-msg"></p>
 
-    <div>
+    <div class="list-toolbar">
       <label>Sort by
         <select id="list-sort">
           <option value="hint">Hint A-Z</option>
           <option value="target">Answer A-Z</option>
+          <option value="topic">Topic A-Z</option>
           <option value="box-asc">Box 0-8</option>
           <option value="box-desc">Box 8-0</option>
-          <option value="topic">Topic A-Z</option>
         </select>
       </label>
       <input id="list-search" type="search" placeholder="Search...">
     </div>
 
-    <div style="max-height: 50vh; overflow: auto;">
+    <div class="list-scroll">
       <table id="list-table"></table>
     </div>
 
-    <div>
+    <div class="list-actions">
       <button id="list-edit">Edit</button>
       <button id="list-delete">Delete</button>
       <button id="list-close">Close</button>
@@ -79,38 +91,34 @@
     </div>
   </dialog>
 
-  <a href="#" id="open-new">New words</a>
-  <span id="new-status"></span>
-
+  <!-- new words session (stage 1-4) -->
   <dialog id="new-dialog">
     <h3 id="new-title"></h3>
     <p id="new-progress"></p>
     <div id="new-content"></div>
     <p id="new-msg"></p>
-    <div style="display: flex; justify-content: space-between;">
+    <div class="actions">
       <button id="new-stop">Stop</button>
       <button id="new-next">Next</button>
     </div>
   </dialog>
 
-  <a href="#" id="open-backup">Backup</a>
-
+  <!-- backup -->
   <dialog id="backup-dialog">
     <h3>Backup</h3>
     <p>Export creates a text with all your words and progress. Import replaces everything with a backup.</p>
-    <textarea id="backup-text" rows="10"></textarea>
+    <textarea id="backup-text" rows="4"></textarea>
     <p id="backup-msg"></p>
     <input type="file" id="backup-file" accept=".json,application/json">
-    <div style="display: flex; justify-content: space-between;">
+    <div class="actions">
       <button id="backup-close">Close</button>
-      <span>
+      <div class="actions-right">
         <button id="backup-export">Export</button>
         <button id="backup-import">Import</button>
-      </span>
+      </div>
     </div>
   </dialog>
 
-	<script src="script.js"></script>
+  <script src="script.js"></script>
 </body>
-
 </html>

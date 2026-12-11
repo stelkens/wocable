@@ -1,56 +1,252 @@
-body { background:linen; }
+/* ==========================================================
+   Wocable - styles
+   1 basics   2 menu + bubble   3 game page   4 dialogs   5 phone
+   ========================================================== */
 
+/* ---------- 1 basics ---------- */
+* { box-sizing: border-box; }
+
+:root {
+  --cell: clamp(32px, 9.5vw, 56px);   /* size of one letter cell; smaller on narrow screens */
+}
+
+body {
+  background: linen;
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: #222;
+}
+
+/* all buttons look the same */
+button {
+  font: inherit;
+  cursor: pointer;
+  background: #fffaf0;
+  border: 1px solid #c4b496;
+  border-radius: 10px;
+  padding: 8px 16px;
+  color: inherit;
+}
+button:hover:not(:disabled) { background: #fff0d4; }
+button:disabled { opacity: 0.5; cursor: default; }
+
+/* letter colors of the guesses */
 .correct { background: green; }
 .present { background: gold; }
 .absent  { background: gray; }
 
-span {
+/* one letter cell. Only the cells of the game boards, not every <span> on the page */
+#board span, #new-board span {
   display: inline-block;
-  width: 40px;
-  height: 40px;
-  line-height: 40px;
+  width: var(--cell);
+  height: var(--cell);
+  line-height: var(--cell);
+  font-size: calc(var(--cell) * 0.55);
   text-align: center;
   margin: 2px;
   color: black;
   font-weight: bold;
+  border-radius: 6px;
 }
+#board p, #new-board p { margin: 4px 0; }
 
-#layout{
+
+/* ---------- 2 menu + bubble ---------- */
+#menu {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 16px 16px 8px;
+}
+#menu button { font-size: 1rem; padding: 9px 18px; border-radius: 999px; }
+
+/* "New words" looks dimmed while it is locked (it can still be clicked to show the reason) */
+#open-new.locked { opacity: 0.55; }
+
+/* the bubble under the "New words" button */
+.tip-wrap { position: relative; display: inline-block; }
+
+#new-status {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 0;
+  width: max-content;
+  max-width: min(280px, calc(100vw - 32px));
+  background: #333;
+  color: #fff;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  line-height: 1.35;
+  text-align: left;
+  z-index: 10;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.15s;
+  pointer-events: none;
+}
+#new-status::before {            /* the little arrow of the bubble */
+  content: "";
+  position: absolute;
+  bottom: 100%;
+  left: 24px;
+  border: 6px solid transparent;
+  border-bottom-color: #333;
+}
+#new-status:empty { display: none; }
+
+/* shown on mouse hover, on keyboard focus, or for a few seconds after a click (set by the script) */
+@media (hover: hover) {
+  .tip-wrap:hover #new-status { opacity: 1; visibility: visible; }
+}
+.tip-wrap:has(button:focus-visible) #new-status,
+#new-status.show { opacity: 1; visibility: visible; }
+
+
+/* ---------- 3 game page ---------- */
+/* three columns: free space | game | box overview, so the game is really in the middle */
+#layout {
+  display: grid;
+  grid-template-columns: 1fr minmax(0, 640px) 1fr;
   gap: 24px;
+  align-items: start;
+  padding: 16px 20px 40px;
 }
 
-#game{
-  flex: 1;
+#game {
+  grid-column: 2;
+  text-align: center;
+  background: rgba(255, 255, 255, 0.55);
+  border-radius: 18px;
+  padding: 28px 22px 32px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.08);
+}
+#game h1 { margin: 0 0 14px; font-size: 2.2rem; letter-spacing: 0.04em; }
+
+/* the hint is the most important text, so it is the biggest */
+#hint {
+  font-size: clamp(1.9rem, 6vw, 2.8rem);
+  font-weight: bold;
+  margin: 8px 0 20px;
+  min-height: 1.2em;
 }
 
+#guess {
+  width: 100%;
+  max-width: 420px;
+  font-size: 1.8rem;
+  padding: 10px 14px;
+  text-align: center;
+  border: 2px solid #b9a98f;
+  border-radius: 10px;
+}
+#go {
+  font-size: 1.3rem;
+  padding: 10px 32px;
+  margin-top: 14px;
+  background: #3b7a57;
+  border-color: #3b7a57;
+  color: #fff;
+}
+#go:hover:not(:disabled) { background: #2f6347; }
+#msg { min-height: 1.4em; margin: 12px 0; }
+
+/* box overview: box 8 at the top, box 0 at the bottom */
 #boxView {
+  grid-column: 3;
+  justify-self: start;
   display: flex;
   flex-direction: column-reverse;
-  gap: 6xp;
+  gap: 6px;
 }
-
-#list-table {
-  border-collapse: collapse;
-  width: 100%;
-}
-
-#list-table th,
-#list-table td {
-  text-align: left;
-  padding: 4px 10px;
+.boxes {
+  background: rgba(255, 255, 255, 0.6);
+  padding: 6px 14px;
+  border-radius: 8px;
+  min-width: 110px;
 }
 
 
+/* ---------- 4 dialogs ---------- */
 dialog {
   border: none;
   border-radius: 8px;
   padding: 24px;
   text-align: center;
 }
+dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
 
-dialog::backdrop{
-  background: rgba(0,0,0,0.5);
+/* rows with buttons: one at the left edge, one at the right edge */
+.actions { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.actions-right { display: flex; gap: 8px; }
+
+/* the three big dialogs fill the whole screen, the content stays in a centered column */
+#new-dialog, #vocab-dialog, #list-dialog {
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border-radius: 0;
+}
+#new-dialog[open], #vocab-dialog[open], #list-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+#new-dialog > *, #vocab-dialog > *, #list-dialog > * {
+  width: 100%;
+  max-width: 720px;
+  margin-left: auto;
+  margin-right: auto;
+}
+#list-dialog > * { max-width: 900px; }   /* the table can use a bit more room */
+#new-dialog button, #vocab-dialog button, #list-dialog button { font-size: 1.1em; padding: 8px 18px; }
+
+/* forms are left aligned, the learning screens are centered */
+#vocab-dialog, #list-dialog, #backup-dialog { text-align: left; }
+
+/* new words */
+#new-content { flex: 1; overflow: auto; }
+#new-dialog input[type="text"] { max-width: 100%; }
+
+/* add words: the text field grows to fill the free space */
+#vocab-text { flex: 1; min-height: 40vh; font-size: 1.1em; resize: none; }
+#vocab-topic { font-size: 1.1em; margin-bottom: 10px; }
+
+/* all words */
+.list-toolbar { margin-bottom: 10px; }
+.list-scroll { flex: 1; overflow: auto; }
+.list-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+#list-table { border-collapse: collapse; width: 100%; font-size: 1.1em; }
+#list-table th, #list-table td { text-align: left; padding: 6px 10px; }
+#list-table th:last-child, #list-table td:last-child { white-space: nowrap; }   /* keep the box number on one line */
+#list-table input[type="text"], #list-table input:not([type]) { width: 100%; font-size: 1em; }
+
+/* backup: a small window, the text in the field does not have to be read */
+#backup-dialog { width: min(560px, 92vw); }
+#backup-text { width: 100%; height: 6em; font-size: 0.85rem; resize: vertical; }
+#backup-dialog input[type="file"] { margin: 4px 0 16px; }
+#backup-dialog h3 { margin-top: 0; }
+
+
+/* ---------- 5 phone ---------- */
+@media (max-width: 900px) {
+  #layout { grid-template-columns: 1fr; padding: 8px 12px 32px; }
+  #game, #boxView { grid-column: 1; }
+  #boxView {                       /* boxes under the game, in a row */
+    justify-self: center;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .boxes { min-width: 0; padding: 5px 10px; }
+}
+
+@media (max-width: 600px) {
+  #menu { display: grid; grid-template-columns: 1fr 1fr; }
+  .tip-wrap { display: block; }
+  #menu button { width: 100%; }
+  #game { padding: 20px 14px 24px; }
+  #list-table th, #list-table td { padding: 6px 5px; }
 }
