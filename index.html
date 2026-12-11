@@ -35,8 +35,10 @@
 	<p>Per line: <code>word ; translation</code> (Separater: ; or Tab)</p>
 	<textarea id="vocab-text" rows="12" cols="40"></textarea>
 	<p id="vocab-msg"></p>
-	<button id="vocab-save">add</button>
-	<button id="vocab-cancel">cancel</button>
+	<div style="display: flex; justify-content: space-between;">
+  <button id="vocab-cancel">Cancel</button>
+  <button id="vocab-save">Add</button>
+</div>
 </dialog>
 
 <a href="#" id="open-list">Show all words</a>
@@ -71,7 +73,7 @@
   </div>
 </dialog>
 
-<a href="#" id="open-new">Learn new words</a>
+<a href="#" id="open-new">New words</a>
 <span id="new-status"></span>
 
 <dialog id="new-dialog">
@@ -79,8 +81,10 @@
   <p id="new-progress"></p>
   <div id="new-content"></div>
   <p id="new-msg"></p>
-  <button id="new-next">Next</button>
-  <button id="new-stop">Stop</button>
+  <div style="display: flex; justify-content: space-between;">
+    <button id="new-stop">Stop</button>
+    <button id="new-next">Next</button>
+  </div>
 </dialog>
 
 	<script src="script.js"></script>

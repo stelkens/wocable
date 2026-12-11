@@ -164,17 +164,12 @@ function endOfGame(titel, oldBox, newBox) {
   document.querySelector("#correct-box").textContent = "Box " + oldBox + " -> Box " + newBox;
 }
 
-function guessing() {
-  if (locked) return;
-  const input = document.querySelector("#guess");
-  // only the target is compared, exactly as written in the word list
-  const guess = input.value.trim();
-
-  if (guess.length === 0) {
-    document.querySelector("#msg").textContent = "Enter a word";
-    return;
-  }
-
+// Compares a guess with the secret word and returns one status per letter:
+// "correct" = right letter at the right place
+// "present" = letter is in the word but at another place
+// "absent"  = letter is not in the word (or all its copies are already used)
+// Shared by the normal game and by stage 3 and 4 of the new words session.
+function scoreGuess(guess, secret) {
   const n = guess.length;
   const result = Array(n).fill("absent");
   const left = secret.split("");
@@ -197,14 +192,35 @@ function guessing() {
       left[j] = null;
     }
   }
+  return result;
+}
 
-  //builds html
-  let html = "";
-  for (let i = 0; i < n; i++) {
-    html += `<span class="${result[i]}">${guess[i]}</span>`;
+// Adds one row of colored letters (spans with the class correct/present/absent)
+// to a board element. The letters are inserted as text, so no HTML can sneak in.
+function addBoardRow(boardEl, guess, result) {
+  const p = document.createElement("p");
+  for (let i = 0; i < guess.length; i++) {
+    const span = document.createElement("span");
+    span.className = result[i];
+    span.textContent = guess[i];
+    p.appendChild(span);
+  }
+  boardEl.appendChild(p);
+}
+
+function guessing() {
+  if (locked) return;
+  const input = document.querySelector("#guess");
+  // only the target is compared, exactly as written in the word list
+  const guess = input.value.trim();
+
+  if (guess.length === 0) {
+    document.querySelector("#msg").textContent = "Enter a word";
+    return;
   }
 
-  document.querySelector("#board").innerHTML += "<p>" + html + "</p>";
+  const result = scoreGuess(guess, secret);
+  addBoardRow(document.querySelector("#board"), guess, result);
 
   count++;
   input.value = "";
@@ -649,7 +665,7 @@ listDialog.addEventListener("close", () => {
 //---------- new words session ----------
 // The "New words" link starts a learning session with a few words from box 0.
 // Stage 1: read out loud   Stage 2: connect the words
-// Stage 3: write the word  Stage 4: final test   (stage 3 and 4 follow in the next update)
+// Stage 3: write the word  Stage 4: final test (the normal game)
 
 const NEW_SESSION_SIZE = 5;   // how many new words are learned per session
 const BOX1_LIMIT = 25;        // the link is locked when box 1 already has this many words
@@ -739,10 +755,11 @@ function renderStage() {
   const next = document.querySelector("#new-next");
   next.hidden = false;
   next.textContent = "Next";
+  document.querySelector("#new-stop").textContent = "Stop";
 
   if (session.stage === 1) renderReadAloud(content, next);
   else if (session.stage === 2) renderConnect(content, next);
-  else renderComingSoon(content, next);
+  else renderWrite(content, next);   // stage 3 and 4 look similar
 }
 
 // Stage 1: shows one word after the other with its translation.
@@ -843,8 +860,8 @@ function renderConnect(content, next) {
         const thisSession = session;
         setTimeout(() => {
           if (session === thisSession && session.stage === 2) {
-            session.stage = 3;
-            renderStage();
+            session.pending = session.words.slice();   // all words still have to be learned
+            startStage(3);
           }
         }, 1100);
       }
@@ -870,25 +887,183 @@ function renderConnect(content, next) {
   content.appendChild(grid);
 }
 
-// Placeholder until stage 3 and 4 are built. The words stay in box 0.
-function renderComingSoon(content, next) {
-  const p = document.createElement("p");
-  p.textContent = "Stage 3 and 4 are coming in the next update. The words stay in box 0 for now.";
-  content.appendChild(p);
-  next.hidden = true;
+// How stage 3 and 4 work together:
+//   session.pending = words that are not learned yet (all of them at the start)
+//   session.queue   = words still to do in the current exercise
+// Stage 3: the letters of the answer are shown in random order. A word is done when it was
+//          written correctly once. After MAX_TRY wrong tries the answer is shown and the
+//          word moves to the end of the queue to be tried again.
+// Stage 4: like the normal game. Correct within MAX_TRY tries: the word moves to box 1 right away
+//          and is no longer pending. Wrong: the word stays pending.
+// When the queue of stage 4 is empty, the words that are still pending go through
+// stage 3 and then stage 4 again, until all words are learned.
+
+// Starts stage 3 or 4 with all pending words in random order.
+function startStage(stage) {
+  session.stage = stage;
+  session.queue = shuffle(session.pending);
+  renderStage();
 }
 
-// Click on "Next": moves to the next word (stage 1) or the next stage.
+// Returns the letters of a word in random order (spaces are left out).
+// If the random order happens to equal the word, it is shuffled again.
+function scrambleLetters(target) {
+  const letters = target.split("").filter((c) => c !== " ");
+  if (letters.length < 2) return letters;
+  let mixed = shuffle(letters);
+  for (let i = 0; i < 10 && mixed.join("") === letters.join(""); i++) {
+    mixed = shuffle(letters);
+  }
+  return mixed;
+}
+
+// A word passed stage 4: it moves to box 1 and is saved immediately,
+// so nothing is lost if the user leaves the session in the middle.
+function promote(w) {
+  session.pending = session.pending.filter((x) => x !== w);
+  progress[w.target.toLowerCase()] = { box: 1 };
+  saveProgress();
+  updateView();   // refresh the box counters and the "New words" link
+}
+
+// Stage 3 and 4: shows the first word of the queue and lets the user guess it.
+function renderWrite(content, next) {
+  const w = session.queue[0];
+  const stage = session.stage;
+  const msg = document.querySelector("#new-msg");
+  next.hidden = true;   // appears when the word is finished
+  document.querySelector("#new-progress").textContent =
+    "Words left in this exercise: " + session.queue.length;
+
+  const hint = document.createElement("p");
+  hint.textContent = "Translate: " + w.hint;
+  content.appendChild(hint);
+
+  if (stage === 3) {
+    // stage 3 helps with the letters of the answer in random order
+    const label = document.createElement("p");
+    label.textContent = "Use these letters:";
+    const letters = document.createElement("p");
+    letters.style.fontSize = "1.6em";
+    letters.textContent = scrambleLetters(w.target).join(" ");
+    content.appendChild(label);
+    content.appendChild(letters);
+  }
+
+  // board for the colored guesses. It uses the same classes as the normal board
+  const board = document.createElement("div");
+  board.id = "new-board";
+  content.appendChild(board);
+
+  const input = document.createElement("input");
+  input.type = "text";
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  input.setAttribute("autocapitalize", "off");   // upper/lower case matters
+  const go = document.createElement("button");
+  go.textContent = "Go";
+  content.appendChild(input);
+  content.appendChild(go);
+
+  let tries = 0;
+  let finished = false;
+
+  // called when the word is finished (right, or out of tries)
+  function finish(ok) {
+    finished = true;
+    input.disabled = true;
+    go.disabled = true;
+
+    if (stage === 3) {
+      if (ok) {
+        session.queue.shift();   // done with this word
+        msg.textContent = "Correct!";
+      } else {
+        session.queue.push(session.queue.shift());   // try again later
+        msg.textContent = "The word is: " + w.target + ". You will try it again.";
+      }
+    } else {
+      session.queue.shift();
+      if (ok) {
+        promote(w);
+        msg.textContent = "Correct! " + w.target + " moves to box 1.";
+      } else {
+        msg.textContent = "The word is: " + w.target + ". You will practice it again.";
+      }
+    }
+
+    // button text: "Finish" after the very last word, "Next exercise" when the queue is empty
+    const allDone = stage === 4 && session.queue.length === 0 && session.pending.length === 0;
+    next.textContent = allDone ? "Finish" : session.queue.length === 0 ? "Next exercise" : "Next";
+    next.hidden = false;
+    next.focus();   // so Enter continues
+  }
+
+  function submit() {
+    if (finished) return;
+    const guess = input.value.trim();   // upper/lower case must match
+    if (!guess) {
+      msg.textContent = "Enter a word";
+      return;
+    }
+    tries++;
+    addBoardRow(board, guess, scoreGuess(guess, w.target));
+    input.value = "";
+    msg.textContent = "";
+    if (guess === w.target) finish(true);
+    else if (tries >= MAX_TRY) finish(false);
+    else input.focus();
+  }
+
+  go.onclick = submit;
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();   // do not trigger the button that gets focus afterwards
+      submit();
+    }
+  });
+  input.focus();
+}
+
+// All words are learned: shows a summary.
+function finishSession() {
+  const content = document.querySelector("#new-content");
+  content.innerHTML = "";
+  document.querySelector("#new-title").textContent = "Done!";
+  document.querySelector("#new-progress").textContent = "";
+  document.querySelector("#new-msg").textContent = "";
+  document.querySelector("#new-next").hidden = true;
+  document.querySelector("#new-stop").textContent = "Close";
+
+  const p = document.createElement("p");
+  p.textContent = "These words are now in box 1:";
+  content.appendChild(p);
+  for (const w of session.words) {
+    const line = document.createElement("div");
+    line.textContent = w.hint + "  →  " + w.target;
+    content.appendChild(line);
+  }
+}
+
+// Click on "Next": moves to the next word, the next exercise or the summary.
 document.querySelector("#new-next").addEventListener("click", () => {
   if (!session) return;
+
   if (session.stage === 1) {
     if (session.index < session.words.length - 1) {
       session.index++;
     } else {
       session.stage = 2;
     }
+    renderStage();
+    return;
   }
-  renderStage();
+
+  // stage 3 and 4: next word of the queue, or move on when the queue is empty
+  if (session.queue.length > 0) renderStage();
+  else if (session.stage === 3) startStage(4);
+  else if (session.pending.length > 0) startStage(3);   // some words failed stage 4
+  else finishSession();
 });
 
 // Click on "Stop": leave the session at any time.
@@ -898,6 +1073,8 @@ document.querySelector("#new-stop").addEventListener("click", () => newDialog.cl
 newDialog.addEventListener("close", () => {
   session = null;
   updateNewStatus();
+  // if the normal game had no words to ask, it can start now (words may have reached box 1)
+  if (!pick) newGame();
 });
 
 //---------- box 0 migration ----------
