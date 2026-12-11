@@ -672,7 +672,52 @@ const BOX1_LIMIT = 25;        // the link is locked when box 1 already has this 
 const STAGE_NAMES = ["", "Read out loud", "Connect the words", "Write the word", "Final test"];
 
 const newDialog = document.querySelector("#new-dialog");
-let session = null;   // {words: [...5 word objects], stage: 1-4, index: position in stage 1}
+let session = null;
+
+// Makes the three big dialogs (new words, add words, all words) fullscreen
+// with a centered, readable column. The style is added from here, so no extra CSS file is needed.
+// "[open]" makes sure the layout only applies while a dialog is open.
+const newDialogStyle = document.createElement("style");
+newDialogStyle.textContent = `
+  #new-dialog, #vocab-dialog, #list-dialog {
+    width: 100vw; height: 100vh; max-width: none; max-height: none;
+    margin: 0; border: none; box-sizing: border-box; padding: 24px;
+  }
+  #new-dialog[open], #vocab-dialog[open], #list-dialog[open] {
+    display: flex; flex-direction: column;
+  }
+  #new-dialog > *, #vocab-dialog > *, #list-dialog > * {
+    width: 100%; max-width: 720px; margin-left: auto; margin-right: auto; box-sizing: border-box;
+  }
+  #list-dialog > * { max-width: 900px; }   /* the table can use a bit more room */
+  #new-dialog button, #vocab-dialog button, #list-dialog button { font-size: 1.1em; padding: 8px 18px; }
+
+  /* new words */
+  #new-content { flex: 1; overflow: auto; }
+  #new-board { font-size: 1.6em; }
+
+  /* add words: the text field grows to fill the free space */
+  #vocab-text { flex: 1; min-height: 40vh; font-size: 1.1em; resize: none; }
+
+  /* all words: the table area grows and scrolls; the inline max-height from the HTML is overridden */
+  #list-dialog > div[style*="overflow"] { flex: 1; max-height: none !important; }
+  #list-dialog button { margin-right: 8px; }
+  #list-dialog > div:first-of-type { margin-bottom: 10px; }   /* space between sort/search and the table */
+  #list-table { width: 100%; font-size: 1.1em; border-collapse: collapse; }
+  #list-table th, #list-table td { text-align: left; padding: 6px 10px; }
+  #list-table input[type="text"], #list-table input:not([type]) { width: 100%; font-size: 1em; box-sizing: border-box; }
+`;
+document.head.appendChild(newDialogStyle);
+
+// The hint is the most important word, so it is always the biggest text and bold.
+function hintElement(text) {
+  const el = document.createElement("div");
+  el.textContent = text;   // text only, so no HTML can sneak in
+  el.style.fontSize = "2.6em";
+  el.style.fontWeight = "bold";
+  el.style.margin = "0.3em 0";
+  return el;
+}   // {words: [...5 word objects], stage: 1-4, index: position in stage 1}
 
 // Returns a shuffled copy of a list (Fisher-Yates). The original list is not changed.
 function shuffle(list) {
@@ -772,12 +817,13 @@ function renderReadAloud(content, next) {
 
   const prompt = document.createElement("p");
   prompt.textContent = "Say both words out loud:";
-  const pair = document.createElement("p");
-  pair.style.fontSize = "1.6em";
-  // textContent (not innerHTML), so special characters in the words can never break the page
-  pair.textContent = w.hint + "  →  " + w.target;
+  // hint: biggest and bold. answer: second biggest, below it
+  const answer = document.createElement("div");
+  answer.style.fontSize = "1.8em";
+  answer.textContent = w.target;   // textContent (not innerHTML), so special characters can never break the page
   content.appendChild(prompt);
-  content.appendChild(pair);
+  content.appendChild(hintElement(w.hint));
+  content.appendChild(answer);
 
   // the last word leads to the next exercise
   next.textContent = last ? "Next exercise" : "Next";
@@ -820,7 +866,9 @@ function renderConnect(content, next) {
       el.textContent = side === "left" ? w.hint : w.target;
       el.style.display = "block";
       el.style.width = "100%";
-      el.style.margin = "4px 0";
+      el.style.margin = "8px 0";
+      el.style.padding = "16px 10px";
+      el.style.fontSize = "1.5em";
       const b = { w, side, el, done: false };
       el.onclick = () => pressed(b);
       items.push(b);
@@ -880,7 +928,7 @@ function renderConnect(content, next) {
   const grid = document.createElement("div");
   grid.style.display = "grid";
   grid.style.gridTemplateColumns = "1fr 1fr";
-  grid.style.gap = "12px";
+  grid.style.gap = "24px";
   // each side gets its own random order
   grid.appendChild(column(shuffle(session.words), "left"));
   grid.appendChild(column(shuffle(session.words), "right"));
@@ -935,19 +983,37 @@ function renderWrite(content, next) {
   document.querySelector("#new-progress").textContent =
     "Words left in this exercise: " + session.queue.length;
 
-  const hint = document.createElement("p");
-  hint.textContent = "Translate: " + w.hint;
-  content.appendChild(hint);
+  const label = document.createElement("p");
+  label.textContent = "Translate:";
+  content.appendChild(label);
+  content.appendChild(hintElement(w.hint));
 
+  // stage 3 only: the letters of the answer in random order, one tile per letter.
+  // While typing, a tile is greyed out for every letter that was already used.
+  const tiles = [];   // [{letter, el}]
+  let tileRow = null; // the row that holds the tiles (stage 3 only)
   if (stage === 3) {
-    // stage 3 helps with the letters of the answer in random order
-    const label = document.createElement("p");
-    label.textContent = "Use these letters:";
-    const letters = document.createElement("p");
-    letters.style.fontSize = "1.6em";
-    letters.textContent = scrambleLetters(w.target).join(" ");
-    content.appendChild(label);
-    content.appendChild(letters);
+    const lettersLabel = document.createElement("p");
+    lettersLabel.textContent = "Use these letters:";
+    content.appendChild(lettersLabel);
+    const row = document.createElement("div");
+    tileRow = row;
+    row.style.fontSize = "1.1em";   // small on purpose: the hint and the written word are what counts
+    row.style.margin = "0.3em 0";
+    for (const ch of scrambleLetters(w.target)) {
+      const el = document.createElement("span");
+      el.textContent = ch;
+      el.style.display = "inline-block";
+      el.style.minWidth = "1.3em";
+      el.style.textAlign = "center";
+      el.style.padding = "1px 5px";
+      el.style.margin = "2px";
+      el.style.border = "1px solid #888";
+      el.style.borderRadius = "5px";
+      tiles.push({ letter: ch, el });
+      row.appendChild(el);
+    }
+    content.appendChild(row);
   }
 
   // board for the colored guesses. It uses the same classes as the normal board
@@ -960,10 +1026,28 @@ function renderWrite(content, next) {
   input.autocomplete = "off";
   input.spellcheck = false;
   input.setAttribute("autocapitalize", "off");   // upper/lower case matters
+  input.style.fontSize = "1.4em";
+  input.style.width = "60%";
+  input.style.marginRight = "10px";
   const go = document.createElement("button");
   go.textContent = "Go";
   content.appendChild(input);
   content.appendChild(go);
+
+  // greys out one tile for every typed letter (case matters, each tile can be used once)
+  function updateTiles() {
+    const used = tiles.map(() => false);
+    for (const ch of input.value) {
+      const i = tiles.findIndex((t, k) => !used[k] && t.letter === ch);
+      if (i !== -1) used[i] = true;
+    }
+    tiles.forEach((t, k) => {
+      // used letters become very light (and crossed out), so the unused ones stand out
+      t.el.style.opacity = used[k] ? "0.2" : "";
+      t.el.style.background = used[k] ? "#ddd" : "";
+      t.el.style.textDecoration = used[k] ? "line-through" : "";
+    });
+  }
 
   let tries = 0;
   let finished = false;
@@ -973,6 +1057,7 @@ function renderWrite(content, next) {
     finished = true;
     input.disabled = true;
     go.disabled = true;
+    if (tileRow) tileRow.style.opacity = "0.4";   // the letters are no longer needed
 
     if (stage === 3) {
       if (ok) {
@@ -1009,6 +1094,7 @@ function renderWrite(content, next) {
     tries++;
     addBoardRow(board, guess, scoreGuess(guess, w.target));
     input.value = "";
+    updateTiles();   // all tiles are available again for the next try
     msg.textContent = "";
     if (guess === w.target) finish(true);
     else if (tries >= MAX_TRY) finish(false);
@@ -1016,6 +1102,7 @@ function renderWrite(content, next) {
   }
 
   go.onclick = submit;
+  input.addEventListener("input", updateTiles);   // update the grey tiles while typing
   input.addEventListener("keydown", (event) => {
     if (event.key === "Enter") {
       event.preventDefault();   // do not trigger the button that gets focus afterwards
