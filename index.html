@@ -11,11 +11,12 @@
 
 <body>
 
-  <!-- top bar: logo at the left, the three main functions in the middle (Backup is in the footer) -->
+  <!-- top bar: logo at the left, the three main functions in the middle (small Backup button at the right) -->
   <header id="topbar">
     <!-- the letter tiles are filled in by script.js (buildLogos) -->
     <h1 class="logo" aria-label="Wocable"></h1>
     <nav id="menu">
+      <button type="button" id="open-map">Overview</button>
       <button type="button" id="open-list">Show all words</button>
       <button type="button" id="open-vocab">Add Vocabulary</button>
       <!-- the bubble (#new-status) shows why "New words" is locked, or which topic is next, on hover -->
@@ -24,10 +25,22 @@
         <span id="new-status" role="tooltip"></span>
       </span>
     </nav>
+    <!-- small backup button at the top right -->
+    <button type="button" id="open-backup">Backup</button>
   </header>
+
+  <!-- small bubble at the top right for events (new circle opened, new words possible again) -->
+  <div id="toast" aria-live="polite"></div>
 
   <!-- the game: centered, the box overview sits at the side -->
   <div id="layout">
+    <!-- the map (page "Overview"): same middle column as the game. The circles are built by script.js (renderMap) -->
+    <section id="map-page">
+      <div id="map" tabindex="0" aria-label="Map of your topics"></div>
+      <p id="map-msg"></p>
+      <p class="map-help">Tap a circle and the turtle walks there. Arrow keys jump to the next or previous circle, Enter opens it.</p>
+    </section>
+
     <main id="game">
       <p id="hint"></p>
       <input id="guess" autocomplete="off" spellcheck="false" autocapitalize="off">
@@ -38,10 +51,6 @@
     <aside id="boxView"></aside>
   </div>
 
-  <footer id="footer">
-    <button type="button" id="open-backup">Backup</button>
-  </footer>
-
   <!-- result window after a word: title, word pair, box change, next button -->
   <dialog id="correct">
     <h2 id="correct-title">Correct!</h2>
@@ -51,6 +60,20 @@
     <form method="dialog">
       <button autofocus>Next word</button>
     </form>
+  </dialog>
+
+  <!-- window of one map waypoint (topic): progress and what you can do there -->
+  <dialog id="node-dialog">
+    <h3 id="node-title"></h3>
+    <p id="node-progress"></p>
+    <p id="node-msg"></p>
+    <div class="actions">
+      <button id="node-close">Close</button>
+      <div class="actions-right">
+        <button id="node-new">New words</button>
+        <button id="node-practice">Practice</button>
+      </div>
+    </div>
   </dialog>
 
   <!-- add vocabulary -->

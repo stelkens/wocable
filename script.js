@@ -119,6 +119,8 @@ function updateView(){
   for (let i = 0; i <= NUM_BOXES; i++){
     document.querySelector(`#box-${i} b`).textContent = counts[i];
   }
+  renderMap();         //progress may have unlocked a new path
+  checkBox1Room();
   updateNewStatus();   //the "New words" button depends on how many words are in box 0 and box 1
 }
 
@@ -933,6 +935,14 @@ function pickSessionWords(topic) {
   return chosen;
 }
 
+// Starts a "new words" session for one topic (used by the top bar button and by the map).
+function startNewWords(topic) {
+  session = { topic, words: pickSessionWords(topic), stage: 1, index: 0 };
+  newDialog.classList.remove("finished");
+  newDialog.showModal();
+  renderStage();
+}
+
 // Click on "New words": start a session if allowed, otherwise show the reason in the bubble.
 document.querySelector("#open-new").addEventListener("click", (e) => {
   e.preventDefault();
@@ -941,11 +951,7 @@ document.querySelector("#open-new").addEventListener("click", (e) => {
     flashTip();   // tell the user why it is locked
     return;
   }
-
-  const topic = nextNewTopic();
-  session = { topic, words: pickSessionWords(topic), stage: 1, index: 0 };
-  newDialog.showModal();
-  renderStage();
+  startNewWords(nextNewTopic());
 });
 
 // Draws the current stage into the dialog. Called at the start and after every step.
@@ -965,6 +971,10 @@ function renderStage() {
   if (session.stage === 1) renderReadAloud(content, next);
   else if (session.stage === 2) renderConnect(content, next);
   else renderWrite(content, next);   // stage 3 and 4 look similar
+
+  // Next has the focus, so Enter goes on (and not to "Stop", which would close the window).
+  // Stage 3 and 4 focus their input field themselves.
+  if (session.stage === 1) next.focus();
 }
 
 // Stage 1: shows one word after the other with its translation.
@@ -1276,28 +1286,56 @@ function renderWrite(content, next) {
 function finishSession() {
   const content = document.querySelector("#new-content");
   content.innerHTML = "";
-  document.querySelector("#new-title").textContent = "Done!";
-  document.querySelector("#new-progress").textContent = "";
-  document.querySelector("#new-msg").textContent = "";
+  newDialog.classList.add("finished");   // style.css: summary card like the "That was correct" window
   document.querySelector("#new-next").hidden = true;
-  document.querySelector("#new-stop").textContent = "Close";
+  document.querySelector("#new-stop").textContent = "Yay!";   // does the same as Close, looks happier
 
-  const p = document.createElement("p");
-  p.textContent = "These words are now in box 1:";
-  content.appendChild(p);
+  // card with a green title bar, same look as the result window of the normal game
+  const card = document.createElement("div");
+  card.className = "done-card";
+  const title = document.createElement("h2");
+  title.textContent = "Done!";
+  card.appendChild(title);
+
+  // every word as a big pair "hint - answer"
   for (const w of session.words) {
-    const line = document.createElement("div");
-    line.textContent = w.hint + "  →  " + w.target;
-    content.appendChild(line);
+    const pair = document.createElement("div");
+    pair.className = "done-pair";
+    const hint = document.createElement("span");
+    hint.textContent = w.hint;
+    const dash = document.createElement("span");
+    dash.className = "pair-dash";
+    dash.textContent = " - ";
+    const target = document.createElement("span");
+    target.textContent = w.target;
+    pair.append(hint, dash, target);
+    card.appendChild(pair);
   }
 
-  // all words of the topic are learned: this is what will open the next path on the map
+  // box change for all words: [Box 0] -> [Box 1]
+  const boxLine = document.createElement("div");
+  boxLine.className = "done-box";
+  const chip = (n) => {
+    const c = document.createElement("span");
+    c.className = "chip";
+    c.textContent = "Box " + n;
+    return c;
+  };
+  const arrow = document.createElement("span");
+  arrow.className = "arrow up";
+  arrow.textContent = "\u2192";
+  boxLine.append(chip(0), arrow, chip(1));
+  card.appendChild(boxLine);
+
+  const note = document.createElement("p");
+  note.className = "done-note";
+  note.textContent = "Moved up!";
+  // all words of the topic are learned: this is what opens the next circle on the map
   if (wordsInTopic(session.topic).every((w) => boxFrom(w.target) >= 1)) {
-    const done = document.createElement("p");
-    done.style.fontWeight = "bold";
-    done.textContent = 'Topic "' + session.topic + '" is complete!';
-    content.appendChild(done);
+    note.textContent = 'Moved up! Topic "' + session.topic + '" is complete!';
   }
+  card.appendChild(note);
+  content.appendChild(card);
 }
 
 // Click on "Next": moves to the next word, the next exercise or the summary.
@@ -1321,6 +1359,15 @@ document.querySelector("#new-next").addEventListener("click", () => {
   else finishSession();
 });
 
+// Enter always means "Next" in the session windows, so it never closes the window by accident.
+// (Buttons and the input field handle Enter themselves.)
+newDialog.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || ["BUTTON", "INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName)) return;
+  const next = document.querySelector("#new-next");
+  e.preventDefault();
+  if (!next.hidden && !next.disabled) next.click();
+});
+
 // Click on "Stop": leave the session at any time.
 document.querySelector("#new-stop").addEventListener("click", () => newDialog.close());
 
@@ -1328,6 +1375,8 @@ document.querySelector("#new-stop").addEventListener("click", () => newDialog.cl
 newDialog.addEventListener("close", () => {
   session = null;
   updateNewStatus();
+  renderMap();                                    // words may have reached box 1: maybe a new path opened
+  if (nodeDialog.open) renderNodeDialog();
   // if the normal game had no words to ask, it can start now (words may have reached box 1)
   if (!pick) newGame();
 });
@@ -1350,7 +1399,8 @@ function buildBackup() {
     version: BACKUP_VERSION,
     exportedAt: new Date().toISOString(),
     words,
-    progress
+    progress,
+    map: mapState
   }, null, 1);
 }
 
@@ -1387,7 +1437,13 @@ function parseBackup(text) {
     const box = src[key] && src[key].box;
     if (Number.isInteger(box) && box >= 1 && box <= NUM_BOXES) prog[key.toLowerCase()] = { box };
   }
-  return { words: list, progress: prog };
+  // map progress is optional (older backups have none)
+  const m = data.map && typeof data.map === "object" ? data.map : {};
+  const mapData = {
+    unlocked: Array.isArray(m.unlocked) ? m.unlocked.filter((x) => typeof x === "string") : [],
+    at: typeof m.at === "string" ? m.at : null
+  };
+  return { words: list, progress: prog, map: mapData };
 }
 
 // Click on "Backup": open the dialog with an empty field.
@@ -1425,9 +1481,14 @@ document.querySelector("#backup-export").addEventListener("click", async () => {
     done.push("copied to the clipboard");
   } catch (err) { /* clipboard not allowed here */ }
 
-  backupMessage("Backup created (" + words.length + " words): " +
-    (done.length ? done.join(", ") + ". " : "") +
-    "If nothing was saved, copy the text in the field and keep it in a file.");
+  // something worked: the window closes. If neither download nor clipboard worked, it stays open
+  // so the text in the field can be copied by hand.
+  if (done.length) {
+    backupDialog.close();
+    return;
+  }
+  backupMessage("Backup created (" + words.length + " words). Nothing could be saved automatically: " +
+    "copy the text in the field and keep it in a file.");
 });
 
 // Choosing a file puts its text into the field. Importing is a separate click.
@@ -1454,12 +1515,14 @@ document.querySelector("#backup-import").addEventListener("click", () => {
   ensureTopics();                                  // old backups may have words without topic
   saveWords();
   saveProgress();
+  mapState = result.map;
+  saveMapState();
   localStorage.setItem(BOX0_MIGRATION_KEY, "1");   // the backup already has the box 0 system
   lastWord = null;
   lastAddTopic = null;
   updateView();
   newGame();
-  backupMessage("Imported " + words.length + " words.");
+  backupDialog.close();   // done: close the window
 });
 
 //---------- box 0 migration ----------
@@ -1497,6 +1560,291 @@ function buildLogos() {
   });
 }
 
+
+//---------- map ----------
+// The map is used to add new words. Every topic is a circle on a straight line going down.
+// A circle opens when all words of the topic above it are at least in box 1. Opened circles stay open.
+// Colors: red = locked, green = new words waiting, dark violet = nothing new left.
+
+const MAP_KEY = "wocable-map";
+const ROW_H = 78;                // height of one row in px (must match --row in style.css)
+const MAP_PAD = 26;              // space above the first row in px (must match style.css)
+let mapState = loadMapState();   // {unlocked: [lower-case topic names], at: topic name where the turtle stands}
+let currentMap = null;           // {nodes: [{topic, requires: [topic names]}]}, built from the current topics
+let playerIdx = null;            // index of the circle the turtle stands on
+let walking = false;             // true while the turtle is moving, ignores clicks
+let openNode = -1;               // index of the circle shown in the node window
+const nodeDialog = document.querySelector("#node-dialog");
+const mapEl = document.querySelector("#map");
+
+function loadMapState() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(MAP_KEY));
+    if (raw && Array.isArray(raw.unlocked)) return { unlocked: raw.unlocked, at: raw.at || null };
+  } catch (err) { /* no saved map yet */ }
+  return { unlocked: [], at: null };
+}
+function saveMapState() {
+  localStorage.setItem(MAP_KEY, JSON.stringify(mapState));
+}
+
+// One circle per topic, in the order of the topics. Each topic needs the one before it.
+function buildMap() {
+  const topics = topicNames();
+  return { nodes: topics.map((topic, i) => ({ topic, requires: i > 0 ? [topics[i - 1]] : [] })) };
+}
+
+// All words of the topics a circle needs are at least in box 1.
+function requirementsDone(node) {
+  return node.requires.every((r) => {
+    const list = wordsInTopic(r);
+    return list.length > 0 && list.every((w) => boxFrom(w.target) >= 1);
+  });
+}
+
+function isUnlocked(i) {
+  return i === 0 || mapState.unlocked.includes(currentMap.nodes[i].topic.toLowerCase());
+}
+
+// Unlocks every circle whose requirements are done (and remembers it). Returns the names of new ones.
+function updateUnlocks() {
+  const fresh = [];
+  currentMap.nodes.forEach((nd, i) => {
+    if (!isUnlocked(i) && requirementsDone(nd)) {
+      mapState.unlocked.push(nd.topic.toLowerCase());
+      fresh.push(nd.topic);
+    }
+  });
+  if (fresh.length) saveMapState();
+  return fresh;
+}
+
+// Learned = in box 1 or higher.
+function topicProgress(topic) {
+  const list = wordsInTopic(topic);
+  return { total: list.length, learned: list.filter((w) => boxFrom(w.target) >= 1).length };
+}
+
+// Puts the turtle next to its circle.
+function placeTurtle(el) {
+  el.style.top = (MAP_PAD + playerIdx * ROW_H + 12) + "px";
+}
+
+// Draws the whole map again (line, circles, names, turtle). Cheap, so it is called whenever something changes.
+function renderMap() {
+  currentMap = buildMap();
+  const fresh = updateUnlocks();
+  const nodes = currentMap.nodes;
+
+  // start position: the saved circle, or the first one
+  if (playerIdx === null) {
+    playerIdx = nodes.findIndex((nd) => nd.topic.toLowerCase() === String(mapState.at).toLowerCase());
+  }
+  if (playerIdx < 0 || playerIdx >= nodes.length || !isUnlocked(playerIdx)) playerIdx = 0;
+
+  mapEl.innerHTML = "";
+  mapEl.style.height = (MAP_PAD * 2 + nodes.length * ROW_H) + "px";
+
+  const line = document.createElement("div");
+  line.className = "map-line";
+  line.style.top = (MAP_PAD + ROW_H / 2) + "px";
+  line.style.height = Math.max(0, (nodes.length - 1) * ROW_H) + "px";
+  mapEl.appendChild(line);
+
+  nodes.forEach((nd, i) => {
+    const p = topicProgress(nd.topic);
+    const open = isUnlocked(i);
+    const fresh0 = wordsInTopic(nd.topic).filter((w) => boxFrom(w.target) === 0).length;
+
+    const row = document.createElement("div");
+    row.className = "map-row " + (!open ? "locked" : fresh0 > 0 ? "has-new" : "done");
+    row.dataset.index = i;
+    row.style.top = (MAP_PAD + i * ROW_H) + "px";
+
+    const dot = document.createElement("div");
+    dot.className = "dot";
+    dot.textContent = open ? String(i + 1) : "\u{1F512}";
+
+    const name = document.createElement("div");
+    name.className = "map-name";
+    name.textContent = nd.topic;
+    const sub = document.createElement("span");
+    sub.textContent = !open ? "locked" : fresh0 > 0 ? fresh0 + " new words waiting" : p.learned + " / " + p.total + " learned";
+    name.appendChild(sub);
+
+    row.append(dot, name);
+    mapEl.appendChild(row);
+  });
+
+  const turtle = document.createElement("div");
+  turtle.className = "player";
+  turtle.textContent = "\u{1F422}";   // turtle
+  placeTurtle(turtle);
+  mapEl.appendChild(turtle);
+
+  if (fresh.length) {
+    document.querySelector("#map-msg").textContent = "\u{1F389} New path opened: " + fresh.join(", ") + "!";
+    if (mapReady) toast("\u{1F513} New circle opened: " + fresh.join(", ") + "!");
+  }
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Click or tap on a circle: the turtle walks there row by row, then the window opens.
+// Locked circles explain what is missing.
+async function walkToNode(i, openAfter = true) {
+  if (walking) return;
+  const nd = currentMap.nodes[i];
+  const msg = document.querySelector("#map-msg");
+  if (!isUnlocked(i)) {
+    msg.textContent = "\u{1F512} Locked: learn all words of \"" + nd.requires.join(", ") + "\" first (box 1 or higher).";
+    return;
+  }
+  msg.textContent = "";
+  walking = true;
+  const turtle = mapEl.querySelector(".player");
+  const dir = i > playerIdx ? 1 : -1;
+  while (playerIdx !== i) {
+    playerIdx += dir;
+    placeTurtle(turtle);
+    turtle.scrollIntoView({ block: "center", behavior: "smooth" });
+    await sleep(260);
+  }
+  mapState.at = nd.topic;
+  saveMapState();
+  walking = false;
+  if (openAfter) openNodeWindow(i);
+}
+
+mapEl.addEventListener("click", (e) => {
+  const row = e.target.closest(".map-row");
+  if (!row || row.classList.contains("done")) return;   // finished (violet) circles do nothing
+  walkToNode(Number(row.dataset.index));
+});
+
+// Keyboard: arrow keys jump to the previous / next circle (the turtle walks there by itself), Enter opens it.
+mapEl.addEventListener("keydown", (e) => {
+  if (walking) return;
+  if (e.key === "Enter" || e.key === " ") {
+    e.preventDefault();
+    const row = mapEl.querySelector('.map-row[data-index="' + playerIdx + '"]');
+    if (row && !row.classList.contains("done")) openNodeWindow(playerIdx);
+    return;
+  }
+  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+  if (!step) return;
+  e.preventDefault();
+  const target = playerIdx + step;
+  if (target < 0 || target >= currentMap.nodes.length) return;
+  walkToNode(target, false);   // false: do not open the window after arriving
+});
+
+// What can be done at a circle: learn the new words of this topic. If box 1 is too full, say so
+// and offer the practice page instead.
+function renderNodeDialog() {
+  const nd = currentMap.nodes[openNode];
+  if (!nd) return;
+  const p = topicProgress(nd.topic);
+  const fresh = wordsInTopic(nd.topic).filter((w) => boxFrom(w.target) === 0).length;
+  const box1Full = countInBox(1) >= BOX1_LIMIT;
+
+  document.querySelector("#node-title").textContent = nd.topic;
+  document.querySelector("#node-progress").textContent = p.learned + " of " + p.total + " words learned.";
+
+  // box 1 full: no new words possible, show the practice button instead of "New words"
+  document.querySelector("#node-new").hidden = box1Full;
+  document.querySelector("#node-practice").hidden = !box1Full;
+  document.querySelector("#node-new").disabled = fresh === 0;
+
+  document.querySelector("#node-msg").textContent = box1Full
+    ? "You can't add new words while box 1 has " + BOX1_LIMIT + " or more words. Practice first."
+    : fresh + " new words waiting.";
+}
+
+function openNodeWindow(i) {
+  openNode = i;
+  renderNodeDialog();
+  nodeDialog.showModal();
+  // the main action is focused, so Enter starts it without the mouse (Close is only the browser's default)
+  const main = document.querySelector("#node-new").hidden || document.querySelector("#node-new").disabled
+    ? document.querySelector("#node-practice")
+    : document.querySelector("#node-new");
+  if (!main.hidden) main.focus();
+}
+
+document.querySelector("#node-close").addEventListener("click", () => nodeDialog.close());
+
+// "Practice" in the window: back to the practice page.
+document.querySelector("#node-practice").addEventListener("click", () => {
+  nodeDialog.close();
+  showPage("game");
+});
+
+// "New words" at a circle: a session for exactly this topic.
+document.querySelector("#node-new").addEventListener("click", () => {
+  startNewWords(currentMap.nodes[openNode].topic);
+});
+
+// Two pages: the game (home, practices all learned words) and the map (adds new words).
+// The top bar button switches between them: on the game page it says "Overview", on the map page "Practice".
+function showPage(name) {
+  document.querySelector("#map-page").hidden = name !== "map";
+  document.querySelector("#game").hidden = name !== "game";   // the box overview at the side stays visible on both pages
+  const button = document.querySelector("#open-map");
+  button.textContent = name === "map" ? "Practice" : "Overview";
+  button.dataset.mode = name === "map" ? "practice" : "map";   // style.css picks the emoji from this
+  if (name === "map") {
+    document.querySelector("#map-msg").textContent = "";
+    renderMap();
+    mapEl.focus({ preventScroll: true });
+  } else if (!pick) {
+    newGame();   // words may have been learned on the map
+  }
+}
+document.querySelector("#open-map").addEventListener("click", () => {
+  showPage(document.querySelector("#map-page").hidden ? "map" : "game");
+});
+
+//---------- event bubbles ----------
+// A small bubble at the top right tells about events, like in Super Mario World when a path opens:
+// - a new circle on the map opened (all words of the topic above are in box 1 or higher)
+// - new words can be added again (box 1 dropped below BOX1_LIMIT)
+// Bubbles wait while a window is open and appear when it closes.
+let mapReady = false;        // false while the page starts, so nothing is announced on load
+let wasBox1Full = null;      // was box 1 full at the last check? (null = not checked yet)
+const toastQueue = [];
+
+function toast(text) {
+  toastQueue.push(text);
+  flushToasts();
+}
+
+function flushToasts() {
+  if (document.querySelector("dialog[open]")) return;   // shown later, when the window closes
+  const box = document.querySelector("#toast");
+  box.style.top = (document.querySelector("#topbar").getBoundingClientRect().bottom + 8) + "px";
+  while (toastQueue.length) {
+    const item = document.createElement("div");
+    item.className = "toast-item";
+    item.textContent = toastQueue.shift();
+    const remove = () => { item.classList.add("out"); setTimeout(() => item.remove(), 450); };
+    item.addEventListener("click", remove);
+    setTimeout(remove, 8000);
+    box.appendChild(item);
+  }
+}
+// "close" does not bubble, so listen in the capture phase to see every window closing
+document.addEventListener("close", flushToasts, true);
+
+// Called from updateView: tells when box 1 has room again.
+function checkBox1Room() {
+  const full = countInBox(1) >= BOX1_LIMIT;
+  if (mapReady && wasBox1Full && !full && countInBox(0) > 0) {
+    toast("\u{1F513} New words unlocked: box 1 has room again!");
+  }
+  wasBox1Full = full;
+}
+
 //---------- start ----------
 // Order matters: load the saved words first, give them topics, convert old progress to the box 0 system,
 // then build the box overview, fill it with the counters and finally start the first round.
@@ -1507,3 +1855,6 @@ migrateToBox0();   // must run after loadWords() and before the first view/game
 buildView();
 updateView();
 newGame();
+showPage("game");   // the game is the home screen
+// the map is opened with the "Overview" button
+mapReady = true;
