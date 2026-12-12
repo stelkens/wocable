@@ -21,6 +21,10 @@ const TOPIC_MIN = 5;                       // a topic needs at least this many w
 const TOPIC_MAX = 15;                      // and holds at most this many words
 const DEFAULT_TOPIC = "Grundwortschatz";   // topic for words that have none yet
 const BACKUP_VERSION = 1;                  // format number of the backup file
+const TOUR_KEY = "wocable-tour-done";      // set when the tour was seen or skipped
+// true when nothing was ever saved in this browser: the guided tour starts by itself then
+const isFirstVisit = localStorage.getItem(WORDS_KEY) === null &&
+  localStorage.getItem(SAVE_KEY) === null && localStorage.getItem(OLD_VOCAB_KEY) === null;
 let count = 0;
 
 let lastWord = null;
@@ -66,8 +70,10 @@ function changeBox(word, numGuesses, win){
   }
   // a word never falls back into box 0; the lowest box after learning is box 1
   newBox = Math.max(1, Math.min(NUM_BOXES, newBox));
-  progress[key] = { box: newBox };
+  // keep the other saved values of the word (silver / gold), only the box changes
+  progress[key] = Object.assign({}, progress[key], { box: newBox });
   saveProgress();
+  syncMedals();   // reaching box 8 or falling into box 1 can change the medal
   return { oldBox, newBox };
 }
 
@@ -111,6 +117,7 @@ function pickWord() {
 
 //count words in boxes
 function updateView(){
+  syncMedals();   //medals and reverse cards first, so the counters below are complete
   //index = box number, so counts[0] is box 0 (new words)
   const counts = Array(NUM_BOXES + 1).fill(0);
   for (const w of words){
@@ -323,7 +330,13 @@ function cleanWord(w) {
   const target = strip(w.target);
   const topic = strip(w.topic).replace(/\s+/g, " ");   // may be empty for old words
   if (!hint || !target) return null;
-  return topic ? { hint, target, topic } : { hint, target };
+  const out = topic ? { hint, target, topic } : { hint, target };
+  // reverse cards (made automatically for silver words) keep a link to their original word
+  if (w.rev === true && w.of) {
+    out.rev = true;
+    out.of = String(w.of).toLowerCase();
+  }
+  return out;
 }
 
 // Saves the complete word list as JSON in the browser, so it survives a page reload.
@@ -373,6 +386,7 @@ function topicNames() {
   const seen = new Set();
   const names = [];
   for (const w of words) {
+    if (w.rev) continue;   // reverse cards are not part of a topic
     const key = w.topic.toLowerCase();
     if (!seen.has(key)) {
       seen.add(key);
@@ -385,7 +399,7 @@ function topicNames() {
 // All words of one topic (name compared without upper/lower case).
 function wordsInTopic(name) {
   const key = name.toLowerCase();
-  return words.filter((w) => w.topic.toLowerCase() === key);
+  return words.filter((w) => !w.rev && w.topic.toLowerCase() === key);   // reverse cards do not count
 }
 
 // Map from lower-case topic name to its spelling, so "body1" can be matched to the existing "Body1".
@@ -592,6 +606,7 @@ function renderList() {
     selectAllBox.onchange = () => {
       // tick or untick every word that is currently visible
       for (const w of shownWords) {
+        if (w.rev) continue;   // reverse cards are deleted together with their original
         if (selectAllBox.checked) selected.add(w);
         else selected.delete(w);
       }
@@ -609,7 +624,9 @@ function renderList() {
   for (const w of shownWords) {
     const tr = document.createElement("tr");
 
-    if (listMode === "delete") {
+    if (listMode === "delete" && w.rev) {
+      addCell(tr, "");   // no checkbox for reverse cards
+    } else if (listMode === "delete") {
       const box = document.createElement("input");
       box.type = "checkbox";
       box.checked = selected.has(w);
@@ -622,7 +639,12 @@ function renderList() {
       addCell(tr, box);
     }
 
-    if (listMode === "edit") {
+    if (w.rev) {
+      // reverse card: shown with the ↔ sign, never editable
+      addCell(tr, "\u2194 " + w.hint);
+      addCell(tr, w.target);
+      addCell(tr, w.topic);
+    } else if (listMode === "edit") {
       // editable fields; their values are only read when "Save all" is clicked
       const hintInput = document.createElement("input");
       hintInput.value = w.hint;
@@ -691,12 +713,17 @@ function deleteSelected() {
     return;
   }
   // the game needs at least one word to pick from
-  if (n >= words.length) {
+  if (n >= words.filter((w) => !w.rev).length) {
     listMessage("At least one word must remain. Untick one word and try again.");
     return;
   }
   if (!confirm("Delete " + n + " word(s)?")) return;
 
+  // a deleted word takes its reverse card with it
+  for (const w of [...selected]) {
+    const cp = copyOf(w);
+    if (cp) selected.add(cp);
+  }
   for (const w of selected) {
     delete progress[w.target.toLowerCase()];   // forget its box; a re-added word starts in box 1 again
   }
@@ -757,6 +784,7 @@ function saveAll() {
   // no topic may end up with more than TOPIC_MAX words
   const topicCount = new Map();   // lower-case topic -> number of words after saving
   for (const w of words) {
+    if (w.rev) continue;   // reverse cards do not count for the topic limit
     const t = (newTopic.get(w) || w.topic).toLowerCase();
     topicCount.set(t, (topicCount.get(t) || 0) + 1);
   }
@@ -794,12 +822,17 @@ function saveAll() {
     else delete progress[key];   // word was in box 0 (no entry): don't inherit an old entry
   });
 
+  // reverse cards follow their original when its answer is renamed (collected first, so swaps work)
+  const links = changed.map((r) => [r.w, copyOf(r.w)]);
   for (const r of changed) {
     // keep the "last word" check working after a rename
     if (lastWord === r.w.target) lastWord = newTarget.get(r.w);
     r.w.hint = newHint.get(r.w);
     r.w.target = newTarget.get(r.w);
     r.w.topic = newTopic.get(r.w);
+  }
+  for (const [orig, cp] of links) {
+    if (cp) cp.of = orig.target.toLowerCase();
   }
 
   saveProgress();
@@ -925,7 +958,7 @@ function pickSessionWords(topic) {
   const chosen = [];
   const hints = new Set();
   for (const w of words) {
-    if (w.topic !== topic || boxFrom(w.target) !== 0) continue;
+    if (w.rev || w.topic !== topic || boxFrom(w.target) !== 0) continue;
     const h = w.hint.toLowerCase();
     if (hints.has(h)) continue;
     hints.add(h);
@@ -1435,7 +1468,11 @@ function parseBackup(text) {
   const src = data.progress && typeof data.progress === "object" ? data.progress : {};
   for (const key of Object.keys(src)) {
     const box = src[key] && src[key].box;
-    if (Number.isInteger(box) && box >= 1 && box <= NUM_BOXES) prog[key.toLowerCase()] = { box };
+    if (Number.isInteger(box) && box >= 1 && box <= NUM_BOXES) {
+      prog[key.toLowerCase()] = { box };
+      if (src[key].silver === true) prog[key.toLowerCase()].silver = true;
+      if (src[key].gold === true) prog[key.toLowerCase()].gold = true;
+    }
   }
   // map progress is optional (older backups have none)
   const m = data.map && typeof data.map === "object" ? data.map : {};
@@ -1622,7 +1659,13 @@ function updateUnlocks() {
 // Learned = in box 1 or higher.
 function topicProgress(topic) {
   const list = wordsInTopic(topic);
-  return { total: list.length, learned: list.filter((w) => boxFrom(w.target) >= 1).length };
+  const flag = (w, name) => !!(progress[w.target.toLowerCase()] && progress[w.target.toLowerCase()][name]);
+  return {
+    total: list.length,
+    learned: list.filter((w) => boxFrom(w.target) >= 1).length,
+    silver: list.filter((w) => flag(w, "silver")).length,   // includes the gold words
+    gold: list.filter((w) => flag(w, "gold")).length
+  };
 }
 
 // Puts the turtle next to its circle.
@@ -1669,8 +1712,19 @@ function renderMap() {
     name.className = "map-name";
     name.textContent = nd.topic;
     const sub = document.createElement("span");
-    sub.textContent = !open ? "locked" : fresh0 > 0 ? fresh0 + " new words waiting" : p.learned + " / " + p.total + " learned";
+    sub.textContent = !open ? "locked" : fresh0 > 0 ? fresh0 + " new words waiting" : p.learned + " / " + p.total + " in practice";
     name.appendChild(sub);
+
+    // silver and gold: only shown when there is at least one
+    if (open && p.silver > 0) {
+      const medals = document.createElement("span");
+      medals.textContent = p.silver + " silver" + (p.gold > 0 ? " \u00B7 " + p.gold + " gold" : "");
+      name.appendChild(medals);
+      // the circle is filled from the left: gold first, then silver, then the normal color
+      const total = Math.max(1, p.total);
+      dot.style.setProperty("--g", (p.gold / total * 100) + "%");
+      dot.style.setProperty("--s", (p.silver / total * 100) + "%");
+    }
 
     row.append(dot, name);
     mapEl.appendChild(row);
@@ -1684,7 +1738,10 @@ function renderMap() {
 
   if (fresh.length) {
     document.querySelector("#map-msg").textContent = "\u{1F389} New path opened: " + fresh.join(", ") + "!";
-    if (mapReady) toast("\u{1F513} New circle opened: " + fresh.join(", ") + "!");
+    if (mapReady) {
+      for (const topic of fresh) peekQueue.push({ kind: "unlock", topic });
+      flushToasts();
+    }
   }
 }
 
@@ -1749,7 +1806,8 @@ function renderNodeDialog() {
   const box1Full = countInBox(1) >= BOX1_LIMIT;
 
   document.querySelector("#node-title").textContent = nd.topic;
-  document.querySelector("#node-progress").textContent = p.learned + " of " + p.total + " words learned.";
+  document.querySelector("#node-progress").textContent = p.learned + " of " + p.total + " words in practice." +
+    (p.silver > 0 ? "\n" + p.silver + " silver" + (p.gold > 0 ? " \u00B7 " + p.gold + " gold" : "") : "");
 
   // box 1 full: no new words possible, show the practice button instead of "New words"
   document.querySelector("#node-new").hidden = box1Full;
@@ -1782,6 +1840,7 @@ document.querySelector("#node-practice").addEventListener("click", () => {
 
 // "New words" at a circle: a session for exactly this topic.
 document.querySelector("#node-new").addEventListener("click", () => {
+  nodeDialog.close();   // after the session you land on the map and see what changed
   startNewWords(currentMap.nodes[openNode].topic);
 });
 
@@ -1805,6 +1864,115 @@ document.querySelector("#open-map").addEventListener("click", () => {
   showPage(document.querySelector("#map-page").hidden ? "map" : "game");
 });
 
+//---------- silver and gold ----------
+// A word that reaches box 8 becomes SILVER and gets a reverse card (hint and answer swapped) in box 1.
+// When the reverse card reaches box 8 too, the word becomes GOLD.
+// Silver is kept until the word falls back into box 1 (then silver and gold are gone).
+// Gold is also lost when the word or its reverse card falls into box 1.
+// The flags are stored in the progress entry: progress["apple"] = {box, silver: true, gold: true}.
+// Reverse cards are normal words with rev: true and of: "apple" (the lower-case answer of the original).
+
+// The reverse card of a word, or undefined.
+function copyOf(w) {
+  const key = w.target.toLowerCase();
+  return words.find((x) => x.rev && x.of === key);
+}
+
+// Creates the reverse card. Returns it, or null if its answer (= the hint of the word) already exists.
+function makeReverseCard(w) {
+  const answer = w.hint;
+  if (words.some((x) => x.target.toLowerCase() === answer.toLowerCase())) return null;
+  const card = { hint: w.target, target: answer, topic: w.topic, rev: true, of: w.target.toLowerCase() };
+  words.push(card);
+  progress[answer.toLowerCase()] = { box: 1 };
+  return card;
+}
+
+const warnedClash = new Set();   // words we already warned about (once per visit)
+
+// Checks all words for medal changes. Safe to call at any time: it only acts on changes.
+// While the page starts (mapReady is false) it works silently, so old words in box 8 get their medals without bubbles.
+function syncMedals() {
+  const news = [];
+  let progressChanged = false, wordsChanged = false;
+
+  // reverse cards whose original is gone are removed
+  const before = words.length;
+  words = words.filter((w) => !w.rev || words.some((o) => !o.rev && o.target.toLowerCase() === w.of));
+  if (words.length !== before) wordsChanged = true;
+
+  for (const w of words) {
+    if (w.rev) continue;
+    const key = w.target.toLowerCase();
+    const p = progress[key];
+    if (!p) continue;   // box 0
+
+    // back in box 1: all medals are lost
+    if (p.box <= 1) {
+      if (p.silver || p.gold) { delete p.silver; delete p.gold; progressChanged = true; }
+      continue;
+    }
+    if (p.box === NUM_BOXES && !p.silver) {
+      p.silver = true;
+      progressChanged = true;
+      news.push({ type: "silver", w });
+    }
+    if (!p.silver) continue;
+
+    // silver words need a reverse card (also repairs words that had a name clash before)
+    let card = copyOf(w);
+    if (!card) {
+      card = makeReverseCard(w);
+      if (card) {
+        wordsChanged = progressChanged = true;
+        if (!news.some((n) => n.w === w)) news.push({ type: "card", w });
+      } else if (!warnedClash.has(key)) {
+        warnedClash.add(key);
+        news.push({ type: "clash", w });
+      }
+    }
+    if (!card) continue;
+
+    const cardBox = boxFrom(card.target);
+    if (cardBox === NUM_BOXES && !p.gold) {
+      p.gold = true;
+      progressChanged = true;
+      news.push({ type: "gold", w });
+    } else if (p.gold && cardBox <= 1) {
+      delete p.gold;   // the reverse card fell into box 1
+      progressChanged = true;
+    }
+  }
+
+  if (progressChanged) saveProgress();
+  if (wordsChanged) saveWords();
+
+  if (!mapReady) return;
+  for (const n of news) {
+    const q = '"' + n.w.target + '"';
+    if (n.type === "silver" || n.type === "gold") {
+      const tp = topicProgress(n.w.topic);
+      const silverNow = n.type === "silver" ? 1 : 0, goldNow = n.type === "gold" ? 1 : 0;
+      let text;
+      if (n.type === "gold") text = "\u{1F947} " + q + " is now gold! You know it in both directions.";
+      else text = "\u{1F948} " + q + " is now silver!" + (copyOf(n.w)
+        ? ' A reverse card ("' + n.w.target + '" \u2192 "' + n.w.hint + '") was added to box 1.' : "");
+      peekQueue.push({
+        kind: n.type, topic: n.w.topic, text,
+        before: { silver: tp.silver - silverNow, gold: tp.gold - goldNow }
+      });
+    } else if (n.type === "card") {
+      toast('\u{1F948} The reverse card for ' + q + ' was added to box 1.');
+    } else if (n.type === "gold") {
+      toast("\u{1F947} " + q + " is now gold! You know it in both directions.");
+    } else if (n.type === "clash") {
+      toast("\u{1F948} " + q + ' is silver, but its reverse card can not be added: the answer "' + n.w.hint +
+        '" already exists. Edit the hint of ' + q + ' in "Show all words" (for example "' + n.w.hint + ' (note)"), then the card is added.', 8000);
+    }
+  }
+  flushToasts();   // show the peek windows (or the bubbles) now, if no window is open
+}
+
 //---------- event bubbles ----------
 // A small bubble at the top right tells about events, like in Super Mario World when a path opens:
 // - a new circle on the map opened (all words of the topic above are in box 1 or higher)
@@ -1814,25 +1982,134 @@ let mapReady = false;        // false while the page starts, so nothing is annou
 let wasBox1Full = null;      // was box 1 full at the last check? (null = not checked yet)
 const toastQueue = [];
 
-function toast(text) {
-  toastQueue.push(text);
+// ms = how long the bubble stays (default 4 seconds)
+function toast(text, ms = 4000) {
+  toastQueue.push({ text, ms });
   flushToasts();
 }
 
+// Runs a moment later (setTimeout 0), so a result window that opens right after the event is already there
+// and the bubble / peek window waits for it.
 function flushToasts() {
+  setTimeout(doFlushToasts, 0);
+}
+function doFlushToasts() {
   if (document.querySelector("dialog[open]")) return;   // shown later, when the window closes
+  if (peekQueue.length) { showNextPeek(); return; }     // peek windows come first, bubbles wait until they are closed
   const box = document.querySelector("#toast");
-  box.style.top = (document.querySelector("#topbar").getBoundingClientRect().bottom + 8) + "px";
   while (toastQueue.length) {
+    const { text, ms } = toastQueue.shift();
     const item = document.createElement("div");
     item.className = "toast-item";
-    item.textContent = toastQueue.shift();
+    item.textContent = text;
     const remove = () => { item.classList.add("out"); setTimeout(() => item.remove(), 450); };
     item.addEventListener("click", remove);
-    setTimeout(remove, 8000);
+    setTimeout(remove, ms);
     box.appendChild(item);
   }
 }
+
+// ---- peek window (like the path opening in Super Mario World) ----
+// Shows the circle as it was, then the change: a locked circle opens, or the silver / gold fill grows.
+// Events wait in peekQueue while another window is open.
+const peekQueue = [];
+const peekDialog = document.querySelector("#peek-dialog");
+let peekTimers = [];
+
+// Builds one circle row for the peek window. state: "locked" | "has-new" | "done".
+function peekRow(top, state, number, topic, subLines, gold, silver) {
+  const row = document.createElement("div");
+  row.className = "map-row " + state;
+  row.style.top = top + "px";
+  const dot = document.createElement("div");
+  dot.className = "dot";
+  dot.textContent = state === "locked" ? "\u{1F512}" : String(number);
+  dot.style.setProperty("--g", gold + "%");
+  dot.style.setProperty("--s", silver + "%");
+  const name = document.createElement("div");
+  name.className = "map-name";
+  name.textContent = topic;
+  for (const line of subLines) {
+    const sub = document.createElement("span");
+    sub.textContent = line;
+    name.appendChild(sub);
+  }
+  row.append(dot, name);
+  return row;
+}
+
+// The sub lines of a topic circle: progress, and silver / gold when there are some.
+function topicLines(topic, silver, gold) {
+  const p = topicProgress(topic);
+  const lines = [p.learned + " / " + p.total + " in practice"];
+  if (silver > 0) lines.push(silver + " silver" + (gold > 0 ? " \u00B7 " + gold + " gold" : ""));
+  return lines;
+}
+
+function showNextPeek() {
+  const ev = peekQueue.shift();
+  if (!ev) return;
+  peekTimers.forEach(clearTimeout);
+  peekTimers = [];
+  const later = (ms, fn) => peekTimers.push(setTimeout(fn, ms));
+
+  const stage = document.querySelector("#peek-stage");
+  stage.innerHTML = "";
+  const nodes = currentMap.nodes;
+  const i = nodes.findIndex((n) => n.topic.toLowerCase() === ev.topic.toLowerCase());
+  const p = topicProgress(ev.topic);
+  const fresh = wordsInTopic(ev.topic).some((w) => boxFrom(w.target) === 0);
+  const state = fresh ? "has-new" : "done";
+
+  if (ev.kind === "unlock") {
+    // the circle above, a dotted road growing down to the new circle, which is locked first and then opens
+    document.querySelector("#peek-title").textContent = "New path!";
+    stage.style.height = (ROW_H * 2) + "px";
+    const prev = nodes[i - 1];
+    const line = document.createElement("div");
+    line.className = "map-line peek-line";
+    line.style.top = (ROW_H / 2) + "px";
+    line.style.height = ROW_H + "px";
+    stage.appendChild(line);
+    stage.appendChild(peekRow(0, "done", i, prev.topic, [], 0, 0));
+    const row = peekRow(ROW_H, "locked", i + 1, ev.topic, ["locked"], 0, 0);
+    stage.appendChild(row);
+    const dot = row.querySelector(".dot");
+    later(1100, () => dot.classList.add("shake"));
+    later(1800, () => {
+      dot.classList.remove("shake");
+      row.className = "map-row " + state;
+      dot.textContent = String(i + 1);
+      dot.classList.add("pop");
+      row.querySelector(".map-name span").textContent = fresh ? "new words waiting" : p.learned + " / " + p.total + " in practice";
+    });
+    document.querySelector("#peek-text").textContent = 'New circle opened: "' + ev.topic + '"!';
+  } else {
+    // one circle: the fill goes from the old amount to the new one
+    document.querySelector("#peek-title").textContent = ev.kind === "gold" ? "Gold!" : "Silver!";
+    stage.style.height = ROW_H + "px";
+    const total = Math.max(1, p.total);
+    const pct = (n) => (n / total * 100);
+    const row = peekRow(0, state, i + 1, ev.topic, topicLines(ev.topic, ev.before.silver, ev.before.gold), pct(ev.before.gold), pct(ev.before.silver));
+    stage.appendChild(row);
+    const dot = row.querySelector(".dot");
+    later(700, () => {
+      dot.style.setProperty("--g", pct(p.gold) + "%");
+      dot.style.setProperty("--s", pct(p.silver) + "%");
+      dot.classList.add("pop");
+      const subs = row.querySelectorAll(".map-name span");
+      subs[0].textContent = p.learned + " / " + p.total + " in practice";
+      if (subs[1]) subs[1].textContent = topicLines(ev.topic, p.silver, p.gold)[1];
+      else row.querySelector(".map-name").appendChild(Object.assign(document.createElement("span"), { textContent: topicLines(ev.topic, p.silver, p.gold)[1] }));
+    });
+    document.querySelector("#peek-text").textContent = ev.text;
+  }
+  peekDialog.showModal();
+  document.querySelector("#peek-ok").focus();
+}
+
+document.querySelector("#peek-ok").addEventListener("click", () => peekDialog.close());
+peekDialog.addEventListener("close", () => { peekTimers.forEach(clearTimeout); peekTimers = []; });
 // "close" does not bubble, so listen in the capture phase to see every window closing
 document.addEventListener("close", flushToasts, true);
 
@@ -1844,6 +2121,116 @@ function checkBox1Room() {
   }
   wasBox1Full = full;
 }
+
+//---------- guided tour ----------
+// A short tour for new users: every step darkens the page, leaves a hole around one element and shows a bubble with the text.
+// It starts by itself on the first visit, and the "?" button at the top right starts it again.
+// Steps with page: "map" switch to the map first.
+const tourSteps = [
+  { target: null, page: "game", title: "Welcome to Wocable!",
+    text: "This quick tour shows how everything works. It takes about a minute." },
+  { target: "#game", page: "game", title: "Practice",
+    text: "You see a word and type its translation. You have 3 tries, and upper/lower case counts. Colors: green = right letter in the right place, yellow = letter is in the word but elsewhere, gray = not in the word." },
+  { target: "#boxView", page: "game", title: "Boxes",
+    text: "Your words live in boxes 0 to 8. Right on the first try: +2 boxes. Right in 2 or 3 tries: +1. Wrong: -2. Words in low boxes come up more often. Box 0 holds new words that are not learned yet." },
+  { target: "#open-vocab", page: "game", title: "Add Vocabulary",
+    text: "Add your own words here: one pair per line, like \"Haus ; house\" (separate with ; or a Tab). Choose a topic. A topic holds 5 to 15 words." },
+  { target: "#open-new", page: "game", title: "New words",
+    text: "Learn 5 new words at a time in four short exercises: read, connect, write, test. The button is locked when there are no new words, or when box 1 already has 25 words or more. Practice first, then add new ones." },
+  { target: "#open-list", page: "game", title: "Show all words",
+    text: "See every word with its box. Sort, search, edit or delete words." },
+  { target: "#map", page: "map", title: "Overview (the map)",
+    text: "Every circle is a topic. Red = locked, green = new words waiting, violet = nothing new left. A circle opens when all words of the topic above are in box 1 or higher. Click a green circle to learn its words. When words reach box 8 the circle fills with silver, and with gold when the reverse card gets there too." },
+  { target: "#open-backup", page: "game", title: "Backup",
+    text: "Your words and progress are saved only in this browser. Export a backup from time to time. Import brings it back, for example on another device." },
+  { target: null, page: "game", title: "That's it!",
+    text: "Have fun learning. Press the ? at the top right to see this tour again." }
+];
+let tourIndex = -1;   // -1 = tour is not running
+const tourEl = document.querySelector("#tour");
+
+function startTour() {
+  tourIndex = 0;
+  tourEl.hidden = false;
+  renderTourStep();
+  document.querySelector("#tour-next").focus();
+}
+
+function endTour() {
+  tourIndex = -1;
+  tourEl.hidden = true;
+  localStorage.setItem(TOUR_KEY, "1");
+  showPage("game");
+  window.scrollTo(0, 0);
+}
+
+// Shows the current step: switches the page, puts the hole around the target and the bubble next to it.
+function renderTourStep() {
+  const step = tourSteps[tourIndex];
+  showPage(step.page);
+  document.querySelector("#tour-title").textContent = step.title;
+  document.querySelector("#tour-text").textContent = step.text;
+  document.querySelector("#tour-count").textContent = (tourIndex + 1) + " / " + tourSteps.length;
+  document.querySelector("#tour-back").disabled = tourIndex === 0;
+  const last = tourIndex === tourSteps.length - 1;
+  document.querySelector("#tour-next").textContent = last ? "Done" : "Next";
+  document.querySelector("#tour-next").classList.toggle("last", last);
+
+  const target = step.target ? document.querySelector(step.target) : null;
+  tourEl.classList.toggle("no-target", !target);
+  if (target) target.scrollIntoView({ block: "center" });
+  // wait one frame so scrolling and page switch are done before measuring
+  requestAnimationFrame(positionTour);
+}
+
+function positionTour() {
+  if (tourIndex < 0) return;
+  const step = tourSteps[tourIndex];
+  const bubble = document.querySelector(".tour-bubble");
+  const hole = document.querySelector(".tour-hole");
+  const target = step.target ? document.querySelector(step.target) : null;
+  const w = bubble.offsetWidth, h = bubble.offsetHeight;
+
+  if (!target) {   // no target: bubble in the middle of the screen
+    bubble.style.left = Math.max(8, (innerWidth - w) / 2) + "px";
+    bubble.style.top = Math.max(8, (innerHeight - h) / 2) + "px";
+    return;
+  }
+  const r = target.getBoundingClientRect();
+  const pad = 6;
+  hole.style.left = (r.left - pad) + "px";
+  hole.style.top = (r.top - pad) + "px";
+  hole.style.width = (r.width + 2 * pad) + "px";
+  hole.style.height = (r.height + 2 * pad) + "px";
+
+  // bubble below the target, or above if there is no room, or at the bottom of the screen
+  let top = r.bottom + pad + 12;
+  if (top + h > innerHeight - 8) top = r.top - pad - 12 - h;
+  if (top < 8) top = innerHeight - h - 8;
+  bubble.style.top = top + "px";
+  bubble.style.left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), innerWidth - w - 8) + "px";
+}
+
+function tourNext() {
+  if (tourIndex >= tourSteps.length - 1) endTour();
+  else { tourIndex++; renderTourStep(); }
+}
+function tourBack() {
+  if (tourIndex > 0) { tourIndex--; renderTourStep(); }
+}
+
+document.querySelector("#tour-next").addEventListener("click", tourNext);
+document.querySelector("#tour-back").addEventListener("click", tourBack);
+document.querySelector("#tour-skip").addEventListener("click", endTour);
+document.querySelector("#open-help").addEventListener("click", startTour);
+window.addEventListener("resize", positionTour);
+// keyboard: Enter / right arrow = next, left arrow = back, Escape = skip
+document.addEventListener("keydown", (e) => {
+  if (tourIndex < 0) return;
+  if (e.key === "Escape") { e.preventDefault(); endTour(); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); tourNext(); }
+  else if (e.key === "ArrowLeft") { e.preventDefault(); tourBack(); }
+});
 
 //---------- start ----------
 // Order matters: load the saved words first, give them topics, convert old progress to the box 0 system,
@@ -1858,3 +2245,4 @@ newGame();
 showPage("game");   // the game is the home screen
 // the map is opened with the "Overview" button
 mapReady = true;
+if (isFirstVisit && !localStorage.getItem(TOUR_KEY)) startTour();   // new users get the tour once

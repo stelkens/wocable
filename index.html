@@ -25,8 +25,11 @@
         <span id="new-status" role="tooltip"></span>
       </span>
     </nav>
-    <!-- small backup button at the top right -->
-    <button type="button" id="open-backup">Backup</button>
+    <!-- top right: "?" restarts the tour, and the small backup button -->
+    <div id="topbar-right">
+      <button type="button" id="open-help" title="Show the tour" aria-label="Show the tour">?</button>
+      <button type="button" id="open-backup">Backup</button>
+    </div>
   </header>
 
   <!-- small bubble at the top right for events (new circle opened, new words possible again) -->
@@ -60,6 +63,14 @@
     <form method="dialog">
       <button autofocus>Next word</button>
     </form>
+  </dialog>
+
+  <!-- peek window: shows an event like a path opening or a circle getting silver (see showNextPeek in script.js) -->
+  <dialog id="peek-dialog">
+    <h3 id="peek-title"></h3>
+    <div id="peek-stage"></div>
+    <p id="peek-text"></p>
+    <button id="peek-ok">Nice!</button>
   </dialog>
 
   <!-- window of one map waypoint (topic): progress and what you can do there -->
@@ -154,6 +165,23 @@
       </div>
     </div>
   </dialog>
+
+  <!-- guided tour: dark layer with a hole around the explained element, and a bubble with the text (see script.js, "tour") -->
+  <div id="tour" hidden>
+    <div class="tour-hole"></div>
+    <div class="tour-bubble" role="dialog" aria-live="polite">
+      <h3 id="tour-title"></h3>
+      <p id="tour-text"></p>
+      <div class="tour-foot">
+        <button type="button" id="tour-skip">Skip</button>
+        <span id="tour-count"></span>
+        <div class="tour-buttons">
+          <button type="button" id="tour-back">Back</button>
+          <button type="button" id="tour-next">Next</button>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <script src="script.js"></script>
 </body>
