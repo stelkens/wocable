@@ -20,17 +20,187 @@ const BOX0_MIGRATION_KEY = "wocable-box0-migrated";
 const TOPIC_MIN = 5;                       // a topic needs at least this many words
 const TOPIC_MAX = 15;                      // and holds at most this many words
 const DEFAULT_TOPIC = "Grundwortschatz";   // topic for words that have none yet
-const BACKUP_VERSION = 1;                  // format number of the backup file
+const BACKUP_VERSION = 2;                  // format number of the backup file (2 = words have ids, progress is by id)
 const TOUR_KEY = "wocable-tour-done";      // set when the tour was seen or skipped
 // true when nothing was ever saved in this browser: the guided tour starts by itself then
 const isFirstVisit = localStorage.getItem(WORDS_KEY) === null &&
   localStorage.getItem(SAVE_KEY) === null && localStorage.getItem(OLD_VOCAB_KEY) === null;
+const SETTINGS_KEY = "wocable-settings";   // language settings of the word list
+const SCHEMA_KEY = "wocable-schema";       // "2" = words have ids and progress is saved by id
 let count = 0;
 
-let lastWord = null;
+let lastWord = null;   // id of the word asked last
 let pick, secret;
 let locked = false;
-let progress = loadProgress();
+let progress = loadProgress();   // {wordId: {box, silver?, gold?}}
+
+//---------- text, languages and settings ----------
+// One word list has one language for the hints and one for the answers (set in the settings window).
+// The language decides the writing direction (Arabic goes from right to left) and later the keyboard.
+
+// code -> name and normal writing direction. "other" has no keyboard and goes left to right.
+const LANGUAGES = {
+  af: { name: "Afrikaans", dir: "ltr" },
+  am: { name: "Amharic", dir: "ltr" },
+  ar: { name: "Arabic", dir: "rtl" },
+  hy: { name: "Armenian", dir: "ltr" },
+  az: { name: "Azerbaijani", dir: "ltr" },
+  eu: { name: "Basque", dir: "ltr" },
+  be: { name: "Belarusian", dir: "ltr" },
+  bn: { name: "Bengali", dir: "ltr" },
+  bs: { name: "Bosnian", dir: "ltr" },
+  bg: { name: "Bulgarian", dir: "ltr" },
+  my: { name: "Burmese", dir: "ltr" },
+  ca: { name: "Catalan", dir: "ltr" },
+  zh: { name: "Chinese", dir: "ltr" },
+  hr: { name: "Croatian", dir: "ltr" },
+  cs: { name: "Czech", dir: "ltr" },
+  da: { name: "Danish", dir: "ltr" },
+  nl: { name: "Dutch", dir: "ltr" },
+  en: { name: "English", dir: "ltr" },
+  et: { name: "Estonian", dir: "ltr" },
+  fi: { name: "Finnish", dir: "ltr" },
+  fr: { name: "French", dir: "ltr" },
+  gl: { name: "Galician", dir: "ltr" },
+  ka: { name: "Georgian", dir: "ltr" },
+  de: { name: "German", dir: "ltr" },
+  el: { name: "Greek", dir: "ltr" },
+  gu: { name: "Gujarati", dir: "ltr" },
+  he: { name: "Hebrew", dir: "rtl" },
+  hi: { name: "Hindi", dir: "ltr" },
+  hu: { name: "Hungarian", dir: "ltr" },
+  is: { name: "Icelandic", dir: "ltr" },
+  id: { name: "Indonesian", dir: "ltr" },
+  ga: { name: "Irish", dir: "ltr" },
+  it: { name: "Italian", dir: "ltr" },
+  ja: { name: "Japanese", dir: "ltr" },
+  kn: { name: "Kannada", dir: "ltr" },
+  kk: { name: "Kazakh", dir: "ltr" },
+  km: { name: "Khmer", dir: "ltr" },
+  ko: { name: "Korean", dir: "ltr" },
+  ku: { name: "Kurdish", dir: "rtl" },
+  ky: { name: "Kyrgyz", dir: "ltr" },
+  lo: { name: "Lao", dir: "ltr" },
+  lv: { name: "Latvian", dir: "ltr" },
+  lt: { name: "Lithuanian", dir: "ltr" },
+  mk: { name: "Macedonian", dir: "ltr" },
+  ms: { name: "Malay", dir: "ltr" },
+  ml: { name: "Malayalam", dir: "ltr" },
+  mt: { name: "Maltese", dir: "ltr" },
+  mr: { name: "Marathi", dir: "ltr" },
+  mn: { name: "Mongolian", dir: "ltr" },
+  ne: { name: "Nepali", dir: "ltr" },
+  no: { name: "Norwegian", dir: "ltr" },
+  ps: { name: "Pashto", dir: "rtl" },
+  fa: { name: "Persian", dir: "rtl" },
+  pl: { name: "Polish", dir: "ltr" },
+  pt: { name: "Portuguese", dir: "ltr" },
+  pa: { name: "Punjabi", dir: "ltr" },
+  ro: { name: "Romanian", dir: "ltr" },
+  ru: { name: "Russian", dir: "ltr" },
+  sr: { name: "Serbian", dir: "ltr" },
+  si: { name: "Sinhala", dir: "ltr" },
+  sk: { name: "Slovak", dir: "ltr" },
+  sl: { name: "Slovenian", dir: "ltr" },
+  so: { name: "Somali", dir: "ltr" },
+  es: { name: "Spanish", dir: "ltr" },
+  sw: { name: "Swahili", dir: "ltr" },
+  sv: { name: "Swedish", dir: "ltr" },
+  tl: { name: "Tagalog", dir: "ltr" },
+  tg: { name: "Tajik", dir: "ltr" },
+  ta: { name: "Tamil", dir: "ltr" },
+  te: { name: "Telugu", dir: "ltr" },
+  th: { name: "Thai", dir: "ltr" },
+  tr: { name: "Turkish", dir: "ltr" },
+  tk: { name: "Turkmen", dir: "ltr" },
+  uk: { name: "Ukrainian", dir: "ltr" },
+  ur: { name: "Urdu", dir: "rtl" },
+  uz: { name: "Uzbek", dir: "ltr" },
+  vi: { name: "Vietnamese", dir: "ltr" },
+  cy: { name: "Welsh", dir: "ltr" },
+  yi: { name: "Yiddish", dir: "rtl" },
+  zu: { name: "Zulu", dir: "ltr" },
+  other: { name: "Other", dir: "ltr" }
+};
+
+// settings: language of the hints and of the answers, and the direction ("auto" = the usual one of the language)
+const DEFAULT_SETTINGS = { hintLang: "de", targetLang: "en", hintDir: "auto", targetDir: "auto" };
+let settings = loadSettings();
+
+// Keeps only valid values; everything else falls back to the default.
+function sanitizeSettings(raw) {
+  const out = Object.assign({}, DEFAULT_SETTINGS);
+  if (raw && typeof raw === "object") {
+    for (const side of ["hint", "target"]) {
+      if (LANGUAGES[raw[side + "Lang"]]) out[side + "Lang"] = raw[side + "Lang"];
+      if (["auto", "ltr", "rtl"].includes(raw[side + "Dir"])) out[side + "Dir"] = raw[side + "Dir"];
+    }
+  }
+  return out;
+}
+function loadSettings() {
+  try {
+    return sanitizeSettings(JSON.parse(localStorage.getItem(SETTINGS_KEY)));
+  } catch (err) {
+    return Object.assign({}, DEFAULT_SETTINGS);   // no settings saved yet: defaults
+  }
+}
+function saveSettings() {
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+}
+
+// side is "hint" or "target". Language code and writing direction of that side.
+function langOf(side) { return settings[side + "Lang"]; }
+function dirOf(side) {
+  const d = settings[side + "Dir"];
+  return d === "auto" ? LANGUAGES[langOf(side)].dir : d;
+}
+
+// Marks an element with the language and direction of the hints or the answers.
+// Needed for right-to-left scripts, for screen readers and for the right font.
+function tagText(el, side) {
+  const code = langOf(side);
+  if (code !== "other") el.lang = code;
+  else el.removeAttribute("lang");
+  el.dir = dirOf(side);
+  return el;
+}
+
+// Reverse cards have hint and answer swapped, so their languages are swapped too.
+// sideOf(word, "hint") tells which language the hint of THIS word is written in.
+function sideOf(word, side) {
+  if (!word.rev) return side;
+  return side === "hint" ? "target" : "hint";
+}
+
+// Makes a stable id for a word. The progress is saved under this id, so words can be edited freely.
+function newId() {
+  return "w" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+
+// Text is saved in the "composed" Unicode form, so an accent typed as one character and
+// an accent typed as two (letter + accent) are the same word. Important for Vietnamese and Arabic.
+function norm(s) {
+  return String(s).normalize("NFC");
+}
+
+// Splits text into the letters a person sees (one Vietnamese letter with tone = one letter,
+// one Hindi conjunct = one letter). Plain split("") would cut such letters apart.
+const segmenter = typeof Intl !== "undefined" && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
+function letters(s) {
+  const text = norm(s);
+  return segmenter ? Array.from(segmenter.segment(text), (x) => x.segment) : Array.from(text);
+}
+
+// Key for comparing words without upper/lower case. Uses the rules of the language (Turkish I and i).
+function fold(s, side = "target") {
+  const code = langOf(side);
+  try {
+    return norm(s).toLocaleLowerCase(code === "other" ? undefined : code);
+  } catch (err) {
+    return norm(s).toLowerCase();
+  }
+}
 
 //load progress from old session
 function loadProgress(){
@@ -48,18 +218,18 @@ function saveProgress(){
   localStorage.setItem(SAVE_KEY, JSON.stringify(progress));
 }
 
-//return the box of the word.
+//return the box of the word (a word object).
 //Box 0 = new word that was never learned. Words without a saved entry are in box 0.
 //Boxes 1-8 = words that are already practiced in the normal game.
 function boxFrom(word){
-  const target = progress[word.toLowerCase()];
-  return target ? target.box : 0;
+  const entry = progress[word.id];
+  return entry ? entry.box : 0;
 }
 
 //Calculates new box of word according to amount of guesses
 function changeBox(word, numGuesses, win){
-  const key = word.toLowerCase();
-  const oldBox = boxFrom(key);
+  const key = word.id;
+  const oldBox = boxFrom(word);
   let newBox = oldBox;
   if (!win) {
     newBox -= 2;
@@ -82,10 +252,10 @@ const WEIGHTING = [20, 14, 10, 7, 5, 3, 2, 1];
 
 function pickWord() {
   //only words in box 1-8 can be asked. Box 0 words are new and not learned yet
-  const eligible = words.filter((w) => boxFrom(w.target) >= 1);
+  const eligible = words.filter((w) => boxFrom(w) >= 1);
 
   //puts all eligible words in array but last word to prevent picking same word again
-  let candidat = eligible.filter((w) => w.target !== lastWord);
+  let candidat = eligible.filter((w) => w.id !== lastWord);
   if (candidat.length === 0) candidat = eligible;
 
   //nothing to practice (e.g. all words are still in box 0)
@@ -94,7 +264,7 @@ function pickWord() {
   //sort words in candidat array according to their boxes
   const boxes = Array.from({ length: NUM_BOXES }, () => []);
   for (const w of candidat) {
-    boxes[boxFrom(w.target) - 1].push(w);
+    boxes[boxFrom(w) - 1].push(w);
   }
 
   //count sum of weight from all boxes with words
@@ -121,7 +291,7 @@ function updateView(){
   //index = box number, so counts[0] is box 0 (new words)
   const counts = Array(NUM_BOXES + 1).fill(0);
   for (const w of words){
-    counts[boxFrom(w.target)]++;
+    counts[boxFrom(w)]++;
   }
   for (let i = 0; i <= NUM_BOXES; i++){
     document.querySelector(`#box-${i} b`).textContent = counts[i];
@@ -142,6 +312,8 @@ function buildView(){
 }
 
 //preparation for a new game
+let gameKeyboard = null;   // the on-screen keyboard of the game (see the keyboard section)
+
 function newGame(){
   pick = pickWord();
 
@@ -157,16 +329,23 @@ function newGame(){
     return;
   }
 
-  lastWord = pick.target;
+  lastWord = pick.id;
   secret = pick.target;
   locked = false;
   count = 0;
 
-  document.querySelector("#hint").textContent = "Translate: " + pick.hint;
+  // "Translate: " and then the hint, which has its own language and direction
+  const hintBox = document.querySelector("#hint");
+  hintBox.textContent = "Translate: ";
+  const hintWord = tagText(document.createElement("span"), sideOf(pick, "hint"));
+  hintWord.textContent = pick.hint;
+  hintBox.appendChild(hintWord);
+  tagText(document.querySelector("#guess"), sideOf(pick, "target"));
   document.querySelector("#board").innerHTML = "";
   document.querySelector("#msg").textContent = "";
   document.querySelector("#guess").value = "";
   document.querySelector("#guess").focus();
+  if (gameKeyboard) gameKeyboard.refresh();
 }
 
 // Shows the result window after a word: colored title, the word pair in big letters,
@@ -184,12 +363,14 @@ function endOfGame(titel, oldBox, newBox, win) {
   const hintEl = document.createElement("span");
   hintEl.className = "pair-hint";
   hintEl.textContent = pick.hint;
+  tagText(hintEl, sideOf(pick, "hint"));
   const dash = document.createElement("span");
   dash.className = "pair-dash";
   dash.textContent = " - ";
   const targetEl = document.createElement("span");
   targetEl.className = "pair-target";
   targetEl.textContent = secret;
+  tagText(targetEl, sideOf(pick, "target"));
   pair.append(hintEl, dash, targetEl);
 
   // box change: [Box 2] -> [Box 4]. The arrow is green when the word moved up, red when it moved down
@@ -219,13 +400,16 @@ function endOfGame(titel, oldBox, newBox, win) {
 // "absent"  = letter is not in the word (or all its copies are already used)
 // Shared by the normal game and by stage 3 and 4 of the new words session.
 function scoreGuess(guess, secret) {
-  const n = guess.length;
+  // compared letter by letter, where a "letter" is what a person sees (see letters())
+  const g = letters(guess);
+  const sec = letters(secret);
+  const n = g.length;
   const result = Array(n).fill("absent");
-  const left = secret.split("");
+  const left = sec.slice();
 
   // Checks for correct letters
   for (let i = 0; i < n; i++){
-    if (guess[i] === secret[i]) {
+    if (g[i] === sec[i]) {
       result[i] = "correct";
       left[i] = null;
     }
@@ -233,9 +417,9 @@ function scoreGuess(guess, secret) {
 
   // Checks for letters in word but wrong position
   for (let i = 0; i < n; i++){
-    if (guess[i] === secret[i]) continue;
+    if (g[i] === sec[i]) continue;
 
-    const j = left.indexOf(guess[i]);
+    const j = left.indexOf(g[i]);
     if (j !== -1) {
       result[i] = "present";
       left[j] = null;
@@ -246,12 +430,20 @@ function scoreGuess(guess, secret) {
 
 // Adds one row of colored letters (spans with the class correct/present/absent)
 // to a board element. The letters are inserted as text, so no HTML can sneak in.
-function addBoardRow(boardEl, guess, result) {
-  const p = document.createElement("p");
-  for (let i = 0; i < guess.length; i++) {
+// The row gets the direction of the answer language, so Arabic starts at the right.
+function addBoardRow(boardEl, guess, result, side = "target", missing = 0) {
+  const p = tagText(document.createElement("p"), side);
+  const list = letters(guess);
+  for (let i = 0; i < list.length; i++) {
     const span = document.createElement("span");
     span.className = result[i];
-    span.textContent = guess[i];
+    span.textContent = list[i];
+    p.appendChild(span);
+  }
+  // all letters are right but the word is longer: empty boxes show that letters are still missing
+  for (let i = 0; i < missing; i++) {
+    const span = document.createElement("span");
+    span.className = "empty";
     p.appendChild(span);
   }
   boardEl.appendChild(p);
@@ -260,8 +452,8 @@ function addBoardRow(boardEl, guess, result) {
 function guessing() {
   if (locked) return;
   const input = document.querySelector("#guess");
-  // only the target is compared, exactly as written in the word list
-  const guess = input.value.trim();
+  // only the target is compared, exactly as written in the word list (but in the composed Unicode form)
+  const guess = norm(input.value.trim());
 
   if (guess.length === 0) {
     document.querySelector("#msg").textContent = "Enter a word";
@@ -269,7 +461,8 @@ function guessing() {
   }
 
   const result = scoreGuess(guess, secret);
-  addBoardRow(document.querySelector("#board"), guess, result);
+  const missing = result.every((r) => r === "correct") ? Math.max(0, letters(secret).length - result.length) : 0;
+  addBoardRow(document.querySelector("#board"), guess, result, sideOf(pick, "target"), missing);
 
   count++;
   input.value = "";
@@ -278,7 +471,7 @@ function guessing() {
   // right word or out of tries: show window with both words and button for next game
   if (guess === secret || count >= MAX_TRY) {
     const win = guess === secret;
-    const { oldBox, newBox } = changeBox(secret, count, win);
+    const { oldBox, newBox } = changeBox(pick, count, win);
     updateView();
     endOfGame(win ? "That was correct!" : "For next time. It's:", oldBox, newBox, win);
   }
@@ -289,7 +482,7 @@ document.querySelector("#go").onclick = guessing;
 
 //run with Enter
 document.querySelector("#guess").addEventListener("keydown", (event) => {
-  if (event.key === "Enter") {
+  if (event.key === "Enter" && !event.isComposing) {   // not while an input method (Chinese, Japanese) is still composing
     // prevent closing correct window with same enter
     event.preventDefault();
     guessing();
@@ -306,12 +499,19 @@ document.querySelector("#correct").addEventListener("close", newGame);
 // Turns pasted text into a list of {hint, target} objects.
 // Expected format: one pair per line, separated by a semicolon or a tab.
 // Example lines: "Fuss;foot"  or  "Fuss<Tab>foot"
+// Trims text, makes it NFC and removes invisible left-to-right / right-to-left marks that come with
+// text copied from websites. The joiners (ZWNJ, ZWJ) stay, Persian and Hindi need them.
+function cleanText(s) {
+  return norm(String(s || "").replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "")).trim();
+}
+
 function parseVocab(text) {
   const result = [];
   for (const line of text.split("\n")) {
     // split at every tab or semicolon, trim spaces and drop empty pieces,
     // so a messy line like "a<Tab>;<Tab>b" still gives ["a", "b"]
-    const parts = line.split(/[\t;]/).map((s) => s.trim()).filter(Boolean);
+    // also the Arabic semicolon (U+061B) and the full-width one (U+FF1B), which come with pasted lists in those scripts
+    const parts = line.split(/[\t;\u061B\uFF1B]/).map((s) => cleanText(s)).filter(Boolean);
     // a line needs at least 2 pieces (hint + target), otherwise it is skipped
     if (parts.length >= 2) {
       result.push({ hint: parts[0], target: parts[1] });   // extra columns are ignored
@@ -325,16 +525,17 @@ function parseVocab(text) {
 // Used when loading, to repair entries saved by an older, buggy parser.
 function cleanWord(w) {
   if (!w) return null;
-  const strip = (s) => String(s || "").replace(/^[\s;]+|[\s;]+$/g, "");
+  const strip = (s) => cleanText(String(s || "").replace(/^[\s;\u061B\uFF1B]+|[\s;\u061B\uFF1B]+$/g, ""));
   const hint = strip(w.hint);
   const target = strip(w.target);
   const topic = strip(w.topic).replace(/\s+/g, " ");   // may be empty for old words
   if (!hint || !target) return null;
   const out = topic ? { hint, target, topic } : { hint, target };
-  // reverse cards (made automatically for silver words) keep a link to their original word
+  out.id = typeof w.id === "string" && w.id ? w.id : newId();
+  // reverse cards (made automatically for silver words) keep the id of their original word
   if (w.rev === true && w.of) {
     out.rev = true;
-    out.of = String(w.of).toLowerCase();
+    out.of = String(w.of);
   }
   return out;
 }
@@ -450,7 +651,77 @@ function updateTopicList() {
     option.value = n;
     list.appendChild(option);
   }
+  renderTopicChips();
 }
+
+// "Add Vocabulary": the topic field has a drop-down list of the topics that still have room, with their word count.
+// Topics with fewer than TOPIC_MIN words come first (they need words), then the rest A-Z. Full topics are not shown.
+// Opening the list shows all of them; after typing it only shows the topics that match the text.
+const topicInput = document.querySelector("#vocab-topic");
+const topicDrop = document.querySelector("#vocab-topics");
+let topicTyped = false;    // true after the user typed: then the list is filtered
+let topicActive = -1;      // highlighted entry (arrow keys)
+
+function renderTopicList() {
+  const query = topicTyped ? fold(topicInput.value.trim()) : "";
+  const entries = topicNames()
+    .map((n) => ({ n, count: wordsInTopic(n).length }))
+    .filter((e) => e.count < TOPIC_MAX && fold(e.n).includes(query))
+    .sort((x, y) => (x.count < TOPIC_MIN ? 0 : 1) - (y.count < TOPIC_MIN ? 0 : 1) || x.n.localeCompare(y.n));
+  topicDrop.innerHTML = "";
+  topicActive = -1;
+  if (!entries.length) {
+    const li = document.createElement("li");
+    li.className = "topic-none";
+    li.textContent = topicTyped ? "No matching topic with room. A new name creates a new topic." : "No topic with room. Type a new name.";
+    topicDrop.appendChild(li);
+    return;
+  }
+  for (const e of entries) {
+    const li = document.createElement("li");
+    li.setAttribute("role", "option");
+    li.dataset.topic = e.n;
+    const name = document.createElement("span");
+    name.textContent = e.n;
+    const count = document.createElement("span");
+    count.className = "topic-count" + (e.count < TOPIC_MIN ? " low" : "");
+    count.textContent = e.count + "/" + TOPIC_MAX;
+    li.append(name, count);
+    li.addEventListener("mousedown", (ev) => { ev.preventDefault(); chooseTopic(e.n); });   // before the field loses the focus
+    topicDrop.appendChild(li);
+  }
+}
+function openTopicList() { renderTopicList(); topicDrop.hidden = false; }
+function closeTopicList() { topicDrop.hidden = true; topicTyped = false; }
+function chooseTopic(name) {
+  topicInput.value = name;
+  closeTopicList();
+  document.querySelector("#vocab-text").focus();   // next: the words
+}
+// kept under the old name: other code refreshes the list after changes
+function renderTopicChips() { if (!topicDrop.hidden) renderTopicList(); }
+
+topicInput.addEventListener("focus", () => { topicTyped = false; openTopicList(); });
+topicInput.addEventListener("click", () => { if (topicDrop.hidden) { topicTyped = false; openTopicList(); } });
+topicInput.addEventListener("input", () => { topicTyped = true; openTopicList(); });
+topicInput.addEventListener("blur", closeTopicList);
+topicInput.addEventListener("keydown", (e) => {
+  if (e.isComposing) return;
+  const items = [...topicDrop.querySelectorAll("li[role=option]")];
+  if (e.key === "Escape" && !topicDrop.hidden) {
+    e.preventDefault();   // closes only the list, not the whole window
+    closeTopicList();
+  } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && items.length) {
+    e.preventDefault();
+    if (topicDrop.hidden) openTopicList();
+    topicActive = (topicActive + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+    items.forEach((li, i) => li.classList.toggle("active", i === topicActive));
+    items[topicActive].scrollIntoView({ block: "nearest" });
+  } else if (e.key === "Enter" && !topicDrop.hidden && topicActive >= 0 && items[topicActive]) {
+    e.preventDefault();
+    chooseTopic(items[topicActive].dataset.topic);
+  }
+});
 
 let lastAddTopic = null;   // topic used for the last "Add words", suggested next time
 
@@ -464,6 +735,8 @@ document.querySelector("#open-vocab").addEventListener("click", (e) => {
   document.querySelector("#vocab-topic").value =
     lastAddTopic || (words.length ? words[words.length - 1].topic : DEFAULT_TOPIC);
   document.querySelector("#vocab-dialog").showModal();
+  document.querySelector("#vocab-text").focus();   // the topic list opens only when the topic field is used
+  closeTopicList();
 });
 
 // Click on "Close": close the dialog without changing anything.
@@ -489,20 +762,28 @@ document.querySelector("#vocab-save").addEventListener("click", () => {
   }
 
   // set of all targets we already have (lower case, so "House" and "house" count as the same word)
-  const known = new Set(words.map((w) => w.target.toLowerCase()));
+  // (reverse cards are not counted: a card may have the same answer as a normal word)
+  const known = new Set(words.filter((w) => !w.rev).map((w) => fold(w.target)));
   const room = TOPIC_MAX - wordsInTopic(topic).length;   // free places left in this topic
   const fresh = [];     // words that are added now
   const leftover = [];  // new words that do not fit into the topic
   let skipped = 0;      // words that already exist
   for (const w of parsed) {
-    const key = w.target.toLowerCase();
+    const key = fold(w.target);
     if (known.has(key)) {
       skipped++;
       continue;
     }
     known.add(key);   // also catches duplicates inside the pasted text itself
     if (fresh.length >= room) leftover.push(w);
-    else fresh.push({ hint: w.hint, target: w.target, topic });
+    else fresh.push({ id: newId(), hint: w.hint, target: w.target, topic });
+  }
+
+  // a NEW topic needs at least TOPIC_MIN words in the first go (an existing topic can be filled up later)
+  if (wordsInTopic(topic).length === 0 && fresh.length < TOPIC_MIN) {
+    msg.textContent = 'A new topic needs at least ' + TOPIC_MIN + ' words. You have ' + fresh.length +
+      (skipped ? " new ones (" + skipped + " already in the list)" : "") + ". Add more lines and click Add again.";
+    return;
   }
 
   // only touch the stored list if something was actually added
@@ -551,30 +832,34 @@ function listMessage(text) {
 // Returns the words that should be shown: filtered by the search field and sorted
 // by the selected sort option. filter() creates a copy, so the real "words" order is untouched.
 function visibleWords() {
-  const q = document.querySelector("#list-search").value.trim().toLowerCase();
+  const q = norm(document.querySelector("#list-search").value.trim()).toLocaleLowerCase();
   const sort = document.querySelector("#list-sort").value;
-  const list = words.filter((w) =>
-    !q || w.hint.toLowerCase().includes(q) || w.target.toLowerCase().includes(q) ||
-    w.topic.toLowerCase().includes(q));
+  const has = (text) => norm(text).toLocaleLowerCase().includes(q);
+  const list = words.filter((w) => !q || has(w.hint) || has(w.target) || has(w.topic));
 
-  // alphabetical comparison that ignores upper/lower case and handles umlauts
-  const alpha = (a, b) => a.localeCompare(b, undefined, { sensitivity: "base" });
+  // alphabetical comparison that ignores upper/lower case and accents, using the rules of the language
+  const alpha = (a, b, side) => {
+    const code = langOf(side);
+    return a.localeCompare(b, code === "other" ? undefined : code, { sensitivity: "base" });
+  };
 
   list.sort((a, b) => {
-    if (sort === "hint") return alpha(a.hint, b.hint);
-    if (sort === "target") return alpha(a.target, b.target);
-    if (sort === "topic") return alpha(a.topic, b.topic) || alpha(a.hint, b.hint);
-    const diff = boxFrom(a.target) - boxFrom(b.target);   // sort by box number
+    if (sort === "hint") return alpha(a.hint, b.hint, sideOf(a, "hint"));
+    if (sort === "target") return alpha(a.target, b.target, sideOf(a, "target"));
+    if (sort === "topic") return alpha(a.topic, b.topic, "hint") || alpha(a.hint, b.hint, sideOf(a, "hint"));
+    const diff = boxFrom(a) - boxFrom(b);   // sort by box number
     // words in the same box are ordered alphabetically by their answer
-    return (sort === "box-desc" ? -diff : diff) || alpha(a.target, b.target);
+    return (sort === "box-desc" ? -diff : diff) || alpha(a.target, b.target, sideOf(a, "target"));
   });
   return list;
 }
 
 // Small helper: adds one table cell (th or td) to a row.
 // A string becomes plain text, an element (input, checkbox...) is inserted as it is.
-function addCell(tr, content, tag) {
+// side ("hint" or "target", optional): language and direction of the text in this cell.
+function addCell(tr, content, tag, side) {
   const cell = document.createElement(tag || "td");
+  if (side) tagText(cell, side);
   if (typeof content === "string") cell.textContent = content;
   else if (content) cell.appendChild(content);
   tr.appendChild(cell);
@@ -606,7 +891,6 @@ function renderList() {
     selectAllBox.onchange = () => {
       // tick or untick every word that is currently visible
       for (const w of shownWords) {
-        if (w.rev) continue;   // reverse cards are deleted together with their original
         if (selectAllBox.checked) selected.add(w);
         else selected.delete(w);
       }
@@ -624,9 +908,10 @@ function renderList() {
   for (const w of shownWords) {
     const tr = document.createElement("tr");
 
-    if (listMode === "delete" && w.rev) {
-      addCell(tr, "");   // no checkbox for reverse cards
-    } else if (listMode === "delete") {
+    // reverse cards have hint and answer swapped, so their languages are swapped as well
+    const hs = sideOf(w, "hint"), ts = sideOf(w, "target");
+
+    if (listMode === "delete") {
       const box = document.createElement("input");
       box.type = "checkbox";
       box.checked = selected.has(w);
@@ -639,32 +924,53 @@ function renderList() {
       addCell(tr, box);
     }
 
-    if (w.rev) {
-      // reverse card: shown with the ↔ sign, never editable
-      addCell(tr, "\u2194 " + w.hint);
-      addCell(tr, w.target);
-      addCell(tr, w.topic);
-    } else if (listMode === "edit") {
+    if (listMode === "edit") {
       // editable fields; their values are only read when "Save all" is clicked
-      const hintInput = document.createElement("input");
+      const hintInput = tagText(document.createElement("input"), hs);
       hintInput.value = w.hint;
-      const targetInput = document.createElement("input");
+      const targetInput = tagText(document.createElement("input"), ts);
       targetInput.value = w.target;
-      const topicInput = document.createElement("input");
-      topicInput.value = w.topic;
-      topicInput.setAttribute("list", "topic-list");   // suggests the existing topics
+      let topicInput = null;   // the topic of a reverse card follows its original
+      if (!w.rev) {
+        topicInput = document.createElement("input");
+        topicInput.value = w.topic;
+        topicInput.setAttribute("list", "topic-list");   // suggests the existing topics
+      }
+      listKeyboard.bind(hintInput, () => hs);   // the keyboard of the window follows the field with the focus
+      listKeyboard.bind(targetInput, () => ts);
       editRows.push({ w, hintInput, targetInput, topicInput });
-      addCell(tr, hintInput);
+      // reverse cards are marked with the arrow sign in front of the hint
+      if (w.rev) {
+        const holder = document.createElement("span");
+        holder.className = "rev-mark";
+        holder.append("\u2194 ", hintInput);
+        addCell(tr, holder);
+      } else {
+        addCell(tr, hintInput);
+      }
       addCell(tr, targetInput);
-      addCell(tr, topicInput);
+      addCell(tr, topicInput || w.topic);
     } else {
-      addCell(tr, w.hint);
-      addCell(tr, w.target);
+      addCell(tr, (w.rev ? "\u2194 " : "") + w.hint, "td", hs);
+      addCell(tr, w.target, "td", ts);
       addCell(tr, w.topic);
     }
 
     // the box is display only; it changes by playing the game
-    addCell(tr, String(boxFrom(w.target)));   // just the number; the column header says "Box"
+    addCell(tr, String(boxFrom(w)));   // just the number; the column header says "Box"
+    // a silver word in box 8 whose reverse card was deleted gets a button to make the card again
+    const p = progress[w.id];
+    if (listMode === "view" && !w.rev && p && p.silver && p.box === NUM_BOXES && !copyOf(w)) {
+      const td = document.createElement("td");
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "restore-card";
+      btn.textContent = "\u2194 Restore card";
+      btn.title = "Make the deleted reverse card again";
+      btn.onclick = () => restoreCard(w);
+      td.appendChild(btn);
+      tr.appendChild(td);
+    }
     table.appendChild(tr);
   }
 
@@ -692,6 +998,7 @@ function setMode(mode) {
   show("#list-edit", mode === "view");
   show("#list-delete", mode === "view");
   show("#list-close", mode === "view");
+  show("#list-hall", mode === "view" && hallUnlocked());
   show("#list-delete-confirm", mode === "delete");
   show("#list-save", mode === "edit");
   show("#list-cancel", mode !== "view");
@@ -703,7 +1010,65 @@ function setMode(mode) {
   document.querySelector("#list-sort").disabled = mode === "edit";
 
   renderList();
+  listKeyboard.refresh();
 }
+
+// The Hall of Brain button appears with the first silver word (and stays)
+const HALL_KEY = "wocable-hall";
+function hallUnlocked() {
+  try { if (localStorage.getItem(HALL_KEY) === "1") return true; } catch (err) { /* no storage */ }
+  return words.some((w) => !w.rev && progress[w.id] && progress[w.id].silver);
+}
+function hallFlag() {
+  try { return localStorage.getItem(HALL_KEY) === "1"; } catch (err) { return false; }
+}
+function unlockHall() {
+  try { localStorage.setItem(HALL_KEY, "1"); } catch (err) { /* ignore */ }
+}
+
+// Hall of Brain: all silver and gold word pairs (a gold word is only listed under gold)
+function openHall() {
+  const originals = words.filter((w) => !w.rev && progress[w.id]);
+  const gold = originals.filter((w) => progress[w.id].gold);
+  const silver = originals.filter((w) => progress[w.id].silver && !progress[w.id].gold);
+  const byHint = (a, b) => a.hint.localeCompare(b.hint, langOf("hint") === "other" ? undefined : langOf("hint"));
+  document.querySelector("#hall-total").textContent = "Total: " + (silver.length + gold.length) + " word pairs";
+
+  const box = document.querySelector("#hall-content");
+  box.innerHTML = "";
+  const section = (title, list, emptyText) => {
+    const h = document.createElement("h4");
+    h.textContent = title + " (" + list.length + ")";
+    box.appendChild(h);
+    if (!list.length) {
+      const p = document.createElement("p");
+      p.className = "hall-empty";
+      p.textContent = emptyText;
+      box.appendChild(p);
+      return;
+    }
+    const ul = document.createElement("ul");
+    ul.className = "hall-list";
+    for (const w of list.sort(byHint)) {
+      const li = document.createElement("li");
+      const hint = tagText(document.createElement("span"), "hint");
+      hint.textContent = w.hint;
+      const target = tagText(document.createElement("span"), "target");
+      target.textContent = w.target;
+      const arrow = document.createElement("span");
+      arrow.className = "hall-arrow";
+      arrow.textContent = "\u2192";
+      li.append(hint, arrow, target);   // three columns: the arrows of all rows are on one line
+      ul.appendChild(li);
+    }
+    box.appendChild(ul);
+  };
+  section("\u{1F948} Silver", silver, "No silver words yet.");
+  section("\u{1F947} Gold", gold, "No gold words yet.");
+  document.querySelector("#hall-dialog").showModal();
+}
+document.querySelector("#list-hall").addEventListener("click", openHall);
+document.querySelector("#hall-close").addEventListener("click", () => document.querySelector("#hall-dialog").close());
 
 // Deletes all ticked words (after one confirmation) together with their saved boxes.
 function deleteSelected() {
@@ -713,7 +1078,8 @@ function deleteSelected() {
     return;
   }
   // the game needs at least one word to pick from
-  if (n >= words.filter((w) => !w.rev).length) {
+  const originalsSelected = [...selected].filter((w) => !w.rev).length;
+  if (originalsSelected >= words.filter((w) => !w.rev).length) {
     listMessage("At least one word must remain. Untick one word and try again.");
     return;
   }
@@ -725,7 +1091,7 @@ function deleteSelected() {
     if (cp) selected.add(cp);
   }
   for (const w of selected) {
-    delete progress[w.target.toLowerCase()];   // forget its box; a re-added word starts in box 1 again
+    delete progress[w.id];   // forget its box; a re-added word starts in box 0 again
   }
   words = words.filter((w) => !selected.has(w));   // keep only the words that were not ticked
   saveProgress();
@@ -744,7 +1110,7 @@ function saveAll() {
   for (const r of editRows) {
     r.hintInput.style.outline = "";
     r.targetInput.style.outline = "";
-    r.topicInput.style.outline = "";
+    if (r.topicInput) r.topicInput.style.outline = "";
   }
 
   // --- step 1: validate ---
@@ -753,9 +1119,9 @@ function saveAll() {
   const newTopic = new Map();    // word object -> topic after saving
   const spelling = topicSpelling();   // so "body1" becomes "Body1" if that topic already exists
   for (const r of editRows) {
-    const hint = r.hintInput.value.trim();
-    const target = r.targetInput.value.trim();
-    const topic = canonicalTopic(r.topicInput.value, spelling);
+    const hint = norm(r.hintInput.value.trim());
+    const target = norm(r.targetInput.value.trim());
+    const topic = r.topicInput ? canonicalTopic(r.topicInput.value, spelling) : r.w.topic;
     if (!hint || !target || !topic) {
       (!hint ? r.hintInput : !target ? r.targetInput : r.topicInput).style.outline = "2px solid red";
       listMessage("Hint, answer and topic must not be empty.");
@@ -766,11 +1132,13 @@ function saveAll() {
     newTopic.set(r.w, topic);
   }
 
-  // answers must stay unique across the WHOLE list (also against words that are not shown)
+  // answers must stay unique across the WHOLE list (also against words that are not shown).
+  // Reverse cards are not checked: two words can have the same hint, and then their cards have the same answer.
   const seen = new Map();   // lower-case answer -> word that uses it
   for (const w of words) {
+    if (w.rev) continue;
     const target = newTarget.get(w) || w.target;
-    const key = target.toLowerCase();
+    const key = fold(target);
     if (seen.has(key)) {
       // mark the edited row involved in the clash
       const row = editRows.find((r) => r.w === w) || editRows.find((r) => r.w === seen.get(key));
@@ -791,7 +1159,7 @@ function saveAll() {
   for (const [t, n] of topicCount) {
     if (n > TOPIC_MAX) {
       for (const r of editRows) {
-        if (newTopic.get(r.w).toLowerCase() === t) r.topicInput.style.outline = "2px solid red";
+        if (r.topicInput && newTopic.get(r.w).toLowerCase() === t) r.topicInput.style.outline = "2px solid red";
       }
       listMessage('Topic "' + (spelling.get(t) || t) + '" would have ' + n + " words (max " + TOPIC_MAX + ").");
       return;
@@ -809,30 +1177,11 @@ function saveAll() {
     return;
   }
 
-  // Words whose answer was renamed keep their box. Progress is stored under the
-  // lower-case answer, so the box has to move to the new key.
-  // Done in two passes (collect + delete, then assign) so swaps like A->B and B->A also work.
-  const renamed = changed.filter((r) =>
-    newTarget.get(r.w).toLowerCase() !== r.w.target.toLowerCase());
-  const savedBoxes = renamed.map((r) => progress[r.w.target.toLowerCase()]);
-  renamed.forEach((r) => delete progress[r.w.target.toLowerCase()]);
-  renamed.forEach((r, i) => {
-    const key = newTarget.get(r.w).toLowerCase();
-    if (savedBoxes[i]) progress[key] = savedBoxes[i];
-    else delete progress[key];   // word was in box 0 (no entry): don't inherit an old entry
-  });
-
-  // reverse cards follow their original when its answer is renamed (collected first, so swaps work)
-  const links = changed.map((r) => [r.w, copyOf(r.w)]);
+  // Progress is saved under the id of the word, so renaming a word keeps its box, silver and gold.
   for (const r of changed) {
-    // keep the "last word" check working after a rename
-    if (lastWord === r.w.target) lastWord = newTarget.get(r.w);
     r.w.hint = newHint.get(r.w);
     r.w.target = newTarget.get(r.w);
     r.w.topic = newTopic.get(r.w);
-  }
-  for (const [orig, cp] of links) {
-    if (cp) cp.of = orig.target.toLowerCase();
   }
 
   saveProgress();
@@ -890,6 +1239,7 @@ let session = null;   // {topic, words, stage 1-4, index (stage 1), pending/queu
 function hintElement(text) {
   const el = document.createElement("div");
   el.textContent = text;   // text only, so no HTML can sneak in
+  tagText(el, "hint");
   el.style.fontSize = "2.6em";
   el.style.fontWeight = "bold";
   el.style.margin = "0.3em 0";
@@ -908,7 +1258,7 @@ function shuffle(list) {
 
 // How many words are currently in the given box.
 function countInBox(n) {
-  return words.filter((w) => boxFrom(w.target) === n).length;
+  return words.filter((w) => boxFrom(w) === n).length;
 }
 
 // Decides if a session may start. Returns {ok: true/false, text: message for the user}.
@@ -920,6 +1270,12 @@ function newWordsAvailability() {
   }
   if (box1 >= BOX1_LIMIT) {
     return { ok: false, text: "Box 1 has " + box1 + " words. Practice those first (needs fewer than " + BOX1_LIMIT + ")." };
+  }
+  // a topic needs at least TOPIC_MIN words before it can be learned
+  const topic = nextNewTopic();
+  const have = topic ? wordsInTopic(topic).length : 0;
+  if (topic && have < TOPIC_MIN) {
+    return { ok: false, text: 'Topic "' + topic + '" has only ' + have + " words. Add at least " + (TOPIC_MIN - have) + ' more with "Add Vocabulary" first.' };
   }
   return { ok: true, text: fresh + " new words waiting." };
 }
@@ -948,7 +1304,7 @@ function flashTip() {
 
 // The topic for the next session: the first topic that still has words in box 0.
 function nextNewTopic() {
-  return topicNames().find((n) => wordsInTopic(n).some((w) => boxFrom(w.target) === 0)) || null;
+  return topicNames().find((n) => wordsInTopic(n).some((w) => boxFrom(w) === 0)) || null;
 }
 
 // Takes the next words of the given topic from box 0 in the order they were added (max NEW_SESSION_SIZE).
@@ -958,8 +1314,8 @@ function pickSessionWords(topic) {
   const chosen = [];
   const hints = new Set();
   for (const w of words) {
-    if (w.rev || w.topic !== topic || boxFrom(w.target) !== 0) continue;
-    const h = w.hint.toLowerCase();
+    if (w.rev || w.topic !== topic || boxFrom(w) !== 0) continue;
+    const h = fold(w.hint, "hint");
     if (hints.has(h)) continue;
     hints.add(h);
     chosen.push(w);
@@ -970,6 +1326,12 @@ function pickSessionWords(topic) {
 
 // Starts a "new words" session for one topic (used by the top bar button and by the map).
 function startNewWords(topic) {
+  // also the map opens sessions: a topic with fewer than TOPIC_MIN words can not be learned yet
+  const have = wordsInTopic(topic).length;
+  if (have < TOPIC_MIN) {
+    toast('Topic "' + topic + '" has only ' + have + " words. Add at least " + (TOPIC_MIN - have) + ' more with "Add Vocabulary" first.', 8000);
+    return;
+  }
   session = { topic, words: pickSessionWords(topic), stage: 1, index: 0 };
   newDialog.classList.remove("finished");
   newDialog.showModal();
@@ -1024,6 +1386,7 @@ function renderReadAloud(content, next) {
   const answer = document.createElement("div");
   answer.style.fontSize = "1.8em";
   answer.textContent = w.target;   // textContent (not innerHTML), so special characters can never break the page
+  tagText(answer, "target");
   content.appendChild(prompt);
   content.appendChild(hintElement(w.hint));
   content.appendChild(answer);
@@ -1067,6 +1430,7 @@ function renderConnect(content, next) {
     for (const w of list) {
       const el = document.createElement("button");
       el.textContent = side === "left" ? w.hint : w.target;
+      tagText(el, side === "left" ? "hint" : "target");
       el.style.display = "block";
       el.style.width = "100%";
       el.style.margin = "8px 0";
@@ -1159,11 +1523,11 @@ function startStage(stage) {
 // Returns the letters of a word in random order (spaces are left out).
 // If the random order happens to equal the word, it is shuffled again.
 function scrambleLetters(target) {
-  const letters = target.split("").filter((c) => c !== " ");
-  if (letters.length < 2) return letters;
-  let mixed = shuffle(letters);
-  for (let i = 0; i < 10 && mixed.join("") === letters.join(""); i++) {
-    mixed = shuffle(letters);
+  const list = letters(target).filter((c) => c !== " ");   // letters as a person sees them
+  if (list.length < 2) return list;
+  let mixed = shuffle(list);
+  for (let i = 0; i < 10 && mixed.join("") === list.join(""); i++) {
+    mixed = shuffle(list);
   }
   return mixed;
 }
@@ -1172,7 +1536,7 @@ function scrambleLetters(target) {
 // so nothing is lost if the user leaves the session in the middle.
 function promote(w) {
   session.pending = session.pending.filter((x) => x !== w);
-  progress[w.target.toLowerCase()] = { box: 1 };
+  progress[w.id] = { box: 1 };
   saveProgress();
   updateView();   // refresh the box counters and the "New words" button
 }
@@ -1201,6 +1565,7 @@ function renderWrite(content, next) {
     content.appendChild(lettersLabel);
     const row = document.createElement("div");
     tileRow = row;
+    tagText(row, "target");         // Arabic tiles start at the right
     row.style.fontSize = "1.1em";   // small on purpose: the hint and the written word are what counts
     row.style.margin = "0.3em 0";
     for (const ch of scrambleLetters(w.target)) {
@@ -1229,6 +1594,7 @@ function renderWrite(content, next) {
   input.autocomplete = "off";
   input.spellcheck = false;
   input.setAttribute("autocapitalize", "off");   // upper/lower case matters
+  tagText(input, "target");
   input.style.fontSize = "1.4em";
   input.style.width = "60%";
   input.style.marginRight = "10px";
@@ -1236,11 +1602,14 @@ function renderWrite(content, next) {
   go.textContent = "Go";
   content.appendChild(input);
   content.appendChild(go);
+  const sessionKeyboard = createKeyboard(input, () => "target");
+  content.appendChild(sessionKeyboard.toggle);
+  content.appendChild(sessionKeyboard.el);
 
   // greys out one tile for every typed letter (case matters, each tile can be used once)
   function updateTiles() {
     const used = tiles.map(() => false);
-    for (const ch of input.value) {
+    for (const ch of letters(input.value)) {
       const i = tiles.findIndex((t, k) => !used[k] && t.letter === ch);
       if (i !== -1) used[i] = true;
     }
@@ -1289,7 +1658,7 @@ function renderWrite(content, next) {
 
   function submit() {
     if (finished) return;
-    const guess = input.value.trim();   // upper/lower case must match
+    const guess = norm(input.value.trim());   // upper/lower case must match
     if (!guess) {
       msg.textContent = "Enter a word";
       return;
@@ -1307,7 +1676,7 @@ function renderWrite(content, next) {
   go.onclick = submit;
   input.addEventListener("input", updateTiles);   // update the grey tiles while typing
   input.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") {
+    if (event.key === "Enter" && !event.isComposing) {   // not while an input method (Chinese, Japanese) is still composing
       event.preventDefault();   // do not trigger the button that gets focus afterwards
       submit();
     }
@@ -1336,11 +1705,13 @@ function finishSession() {
     pair.className = "done-pair";
     const hint = document.createElement("span");
     hint.textContent = w.hint;
+    tagText(hint, "hint");
     const dash = document.createElement("span");
     dash.className = "pair-dash";
     dash.textContent = " - ";
     const target = document.createElement("span");
     target.textContent = w.target;
+    tagText(target, "target");
     pair.append(hint, dash, target);
     card.appendChild(pair);
   }
@@ -1364,7 +1735,7 @@ function finishSession() {
   note.className = "done-note";
   note.textContent = "Moved up!";
   // all words of the topic are learned: this is what opens the next circle on the map
-  if (wordsInTopic(session.topic).every((w) => boxFrom(w.target) >= 1)) {
+  if (wordsInTopic(session.topic).every((w) => boxFrom(w) >= 1)) {
     note.textContent = 'Moved up! Topic "' + session.topic + '" is complete!';
   }
   card.appendChild(note);
@@ -1431,14 +1802,17 @@ function buildBackup() {
     app: "wocable",
     version: BACKUP_VERSION,
     exportedAt: new Date().toISOString(),
+    settings,
     words,
     progress,
     map: mapState
   }, null, 1);
 }
 
-// Checks backup text. Returns {words, progress} on success, or {error: "..."}.
+// Checks backup text. Returns {words, progress, map, settings} on success, or {error: "..."}.
 // Nothing is changed here, so a broken backup can never damage the current data.
+// Old backups (version 1) have no word ids and save the progress under the lower-case answer.
+// They are converted here: every word gets an id and the progress moves to that id.
 function parseBackup(text) {
   let data;
   try {
@@ -1449,29 +1823,52 @@ function parseBackup(text) {
   if (!data || data.app !== "wocable" || !Array.isArray(data.words)) {
     return { error: "This does not look like a Wocable backup." };
   }
+  const oldFormat = !(Number(data.version) >= 2);
 
-  // clean the words and drop duplicates (same answer, ignoring upper/lower case)
-  const seen = new Set();
+  // clean the words; words without id get one; duplicate ids are fixed
+  const ids = new Set();
   const list = [];
+  const answers = new Set();   // only for normal words: the same answer twice is dropped (ignoring upper/lower case)
   for (const raw of data.words) {
     const w = cleanWord(raw);
     if (!w) continue;
-    const key = w.target.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
+    if (!w.rev) {
+      const key = fold(w.target);
+      if (answers.has(key)) continue;
+      answers.add(key);
+    }
+    if (ids.has(w.id)) w.id = newId();
+    ids.add(w.id);
     list.push(w);
   }
   if (list.length === 0) return { error: "The backup contains no words." };
 
-  // keep only valid box entries (whole numbers from 1 to NUM_BOXES)
-  const prog = {};
+  // version 1: the link of a reverse card is the lower-case answer of its original, and progress
+  // is saved under the lower-case answer. Turn both into ids.
   const src = data.progress && typeof data.progress === "object" ? data.progress : {};
-  for (const key of Object.keys(src)) {
-    const box = src[key] && src[key].box;
-    if (Number.isInteger(box) && box >= 1 && box <= NUM_BOXES) {
-      prog[key.toLowerCase()] = { box };
-      if (src[key].silver === true) prog[key.toLowerCase()].silver = true;
-      if (src[key].gold === true) prog[key.toLowerCase()].gold = true;
+  const prog = {};
+  const addProgress = (id, entry) => {
+    const box = entry && entry.box;
+    if (!Number.isInteger(box) || box < 1 || box > NUM_BOXES) return;   // only whole numbers from 1 to NUM_BOXES
+    prog[id] = { box };
+    if (entry.silver === true) prog[id].silver = true;
+    if (entry.gold === true) prog[id].gold = true;
+  };
+  if (oldFormat) {
+    const byAnswer = new Map(list.map((w) => [w.target.toLowerCase(), w]));
+    const originals = new Map(list.filter((w) => !w.rev).map((w) => [w.target.toLowerCase(), w]));
+    for (const w of list) {
+      if (!w.rev) continue;
+      const orig = originals.get(w.of);
+      w.of = orig ? orig.id : "";   // a card without its original is removed later
+    }
+    for (const key of Object.keys(src)) {
+      const w = byAnswer.get(key.toLowerCase());
+      if (w) addProgress(w.id, src[key]);
+    }
+  } else {
+    for (const key of Object.keys(src)) {
+      if (ids.has(key)) addProgress(key, src[key]);
     }
   }
   // map progress is optional (older backups have none)
@@ -1480,7 +1877,9 @@ function parseBackup(text) {
     unlocked: Array.isArray(m.unlocked) ? m.unlocked.filter((x) => typeof x === "string") : [],
     at: typeof m.at === "string" ? m.at : null
   };
-  return { words: list, progress: prog, map: mapData };
+  // language settings are optional too (older backups have none: they stay as they are)
+  const settingsData = data.settings && typeof data.settings === "object" ? sanitizeSettings(data.settings) : null;
+  return { words: list, progress: prog, map: mapData, settings: settingsData };
 }
 
 // Click on "Backup": open the dialog with an empty field.
@@ -1554,13 +1953,53 @@ document.querySelector("#backup-import").addEventListener("click", () => {
   saveProgress();
   mapState = result.map;
   saveMapState();
+  if (result.settings) {
+    settings = result.settings;
+    saveSettings();
+    applyLanguageToPage();
+  }
   localStorage.setItem(BOX0_MIGRATION_KEY, "1");   // the backup already has the box 0 system
+  localStorage.setItem(SCHEMA_KEY, "2");           // and the id system
   lastWord = null;
   lastAddTopic = null;
   updateView();
   newGame();
   backupDialog.close();   // done: close the window
 });
+
+//---------- id migration ----------
+// One-time step for the id update: every word gets an id, and the saved progress moves from
+// "lower-case answer" to "word id". Reverse cards point to the id of their original.
+// Runs on every start but only does something once (the schema number is saved afterwards).
+function migrateToIds() {
+  try {
+    let changed = false;
+    for (const w of words) {
+      if (!w.id) { w.id = newId(); changed = true; }
+    }
+    if (localStorage.getItem(SCHEMA_KEY) !== "2") {
+      const byAnswer = new Map(words.map((w) => [w.target.toLowerCase(), w]));
+      const originals = new Map(words.filter((w) => !w.rev).map((w) => [w.target.toLowerCase(), w]));
+      const moved = {};
+      for (const key of Object.keys(progress)) {
+        const w = byAnswer.get(key);
+        if (w) moved[w.id] = progress[key];
+      }
+      progress = moved;
+      for (const w of words) {
+        if (!w.rev) continue;
+        const orig = originals.get(w.of);
+        w.of = orig ? orig.id : "";
+      }
+      saveProgress();
+      changed = true;
+      localStorage.setItem(SCHEMA_KEY, "2");
+    }
+    if (changed) saveWords();
+  } catch (err) {
+    console.error("Id migration failed:", err);
+  }
+}
 
 //---------- box 0 migration ----------
 // One-time step for the box 0 update: before this update, words without a saved
@@ -1571,8 +2010,7 @@ function migrateToBox0() {
   try {
     if (localStorage.getItem(BOX0_MIGRATION_KEY)) return;   // already done
     for (const w of words) {
-      const key = w.target.toLowerCase();
-      if (!progress[key]) progress[key] = { box: 1 };
+      if (!progress[w.id]) progress[w.id] = { box: 1 };
     }
     saveProgress();
     localStorage.setItem(BOX0_MIGRATION_KEY, "1");   // remember that it was done
@@ -1635,7 +2073,7 @@ function buildMap() {
 function requirementsDone(node) {
   return node.requires.every((r) => {
     const list = wordsInTopic(r);
-    return list.length > 0 && list.every((w) => boxFrom(w.target) >= 1);
+    return list.length > 0 && list.every((w) => boxFrom(w) >= 1);
   });
 }
 
@@ -1659,10 +2097,10 @@ function updateUnlocks() {
 // Learned = in box 1 or higher.
 function topicProgress(topic) {
   const list = wordsInTopic(topic);
-  const flag = (w, name) => !!(progress[w.target.toLowerCase()] && progress[w.target.toLowerCase()][name]);
+  const flag = (w, name) => !!(progress[w.id] && progress[w.id][name]);
   return {
     total: list.length,
-    learned: list.filter((w) => boxFrom(w.target) >= 1).length,
+    learned: list.filter((w) => boxFrom(w) >= 1).length,
     silver: list.filter((w) => flag(w, "silver")).length,   // includes the gold words
     gold: list.filter((w) => flag(w, "gold")).length
   };
@@ -1697,7 +2135,7 @@ function renderMap() {
   nodes.forEach((nd, i) => {
     const p = topicProgress(nd.topic);
     const open = isUnlocked(i);
-    const fresh0 = wordsInTopic(nd.topic).filter((w) => boxFrom(w.target) === 0).length;
+    const fresh0 = wordsInTopic(nd.topic).filter((w) => boxFrom(w) === 0).length;
 
     const row = document.createElement("div");
     row.className = "map-row " + (!open ? "locked" : fresh0 > 0 ? "has-new" : "done");
@@ -1802,7 +2240,7 @@ function renderNodeDialog() {
   const nd = currentMap.nodes[openNode];
   if (!nd) return;
   const p = topicProgress(nd.topic);
-  const fresh = wordsInTopic(nd.topic).filter((w) => boxFrom(w.target) === 0).length;
+  const fresh = wordsInTopic(nd.topic).filter((w) => boxFrom(w) === 0).length;
   const box1Full = countInBox(1) >= BOX1_LIMIT;
 
   document.querySelector("#node-title").textContent = nd.topic;
@@ -1869,26 +2307,35 @@ document.querySelector("#open-map").addEventListener("click", () => {
 // When the reverse card reaches box 8 too, the word becomes GOLD.
 // Silver is kept until the word falls back into box 1 (then silver and gold are gone).
 // Gold is also lost when the word or its reverse card falls into box 1.
-// The flags are stored in the progress entry: progress["apple"] = {box, silver: true, gold: true}.
-// Reverse cards are normal words with rev: true and of: "apple" (the lower-case answer of the original).
+// The flags are stored in the progress entry of the word: progress[id] = {box, silver: true, gold: true}.
+// Reverse cards are normal words (they can be edited and deleted) with rev: true and of: id of the original.
+// A deleted card is not made again by itself. The word list offers a button for silver words in box 8 (restoreCard).
 
 // The reverse card of a word, or undefined.
 function copyOf(w) {
-  const key = w.target.toLowerCase();
-  return words.find((x) => x.rev && x.of === key);
+  return words.find((x) => x.rev && x.of === w.id);
 }
 
-// Creates the reverse card. Returns it, or null if its answer (= the hint of the word) already exists.
+// Creates the reverse card in box 1. Cards may have the same answer as other words (two words with the same hint).
 function makeReverseCard(w) {
-  const answer = w.hint;
-  if (words.some((x) => x.target.toLowerCase() === answer.toLowerCase())) return null;
-  const card = { hint: w.target, target: answer, topic: w.topic, rev: true, of: w.target.toLowerCase() };
+  const card = { id: newId(), hint: w.target, target: w.hint, topic: w.topic, rev: true, of: w.id };
   words.push(card);
-  progress[answer.toLowerCase()] = { box: 1 };
+  progress[card.id] = { box: 1 };
   return card;
 }
 
-const warnedClash = new Set();   // words we already warned about (once per visit)
+// Makes a deleted reverse card again (button in the word list). Only for a silver word that is still in box 8.
+function restoreCard(w) {
+  const p = progress[w.id];
+  if (w.rev || copyOf(w) || !p || !p.silver || p.box !== NUM_BOXES) return;
+  const card = makeReverseCard(w);
+  progress[card.id].box = Math.min(NUM_BOXES, Math.max(1, p.cardBox || 1));   // back to the box it was in
+  saveWords();
+  saveProgress();
+  syncMedals();   // a card that comes back in box 8 makes the word gold again
+  updateView();
+  renderList();
+}
 
 // Checks all words for medal changes. Safe to call at any time: it only acts on changes.
 // While the page starts (mapReady is false) it works silently, so old words in box 8 get their medals without bubbles.
@@ -1896,44 +2343,42 @@ function syncMedals() {
   const news = [];
   let progressChanged = false, wordsChanged = false;
 
-  // reverse cards whose original is gone are removed
+  // reverse cards whose original is gone are removed (with their progress)
   const before = words.length;
-  words = words.filter((w) => !w.rev || words.some((o) => !o.rev && o.target.toLowerCase() === w.of));
+  const gone = words.filter((w) => w.rev && !words.some((o) => !o.rev && o.id === w.of));
+  if (gone.length) {
+    gone.forEach((w) => { delete progress[w.id]; });
+    words = words.filter((w) => !gone.includes(w));
+    progressChanged = true;
+  }
   if (words.length !== before) wordsChanged = true;
 
   for (const w of words) {
     if (w.rev) continue;
-    const key = w.target.toLowerCase();
-    const p = progress[key];
+    const p = progress[w.id];
     if (!p) continue;   // box 0
 
     // back in box 1: all medals are lost
     if (p.box <= 1) {
-      if (p.silver || p.gold) { delete p.silver; delete p.gold; progressChanged = true; }
+      if (p.silver || p.gold || p.cardBox) { delete p.silver; delete p.gold; delete p.cardBox; progressChanged = true; }
       continue;
     }
     if (p.box === NUM_BOXES && !p.silver) {
       p.silver = true;
       progressChanged = true;
       news.push({ type: "silver", w });
+      // the reverse card is made once, at the moment the word becomes silver
+      if (!copyOf(w)) { makeReverseCard(w); wordsChanged = true; }
     }
     if (!p.silver) continue;
 
-    // silver words need a reverse card (also repairs words that had a name clash before)
-    let card = copyOf(w);
-    if (!card) {
-      card = makeReverseCard(w);
-      if (card) {
-        wordsChanged = progressChanged = true;
-        if (!news.some((n) => n.w === w)) news.push({ type: "card", w });
-      } else if (!warnedClash.has(key)) {
-        warnedClash.add(key);
-        news.push({ type: "clash", w });
-      }
-    }
+    // a deleted card is NOT made again by itself (the word list has a button for that)
+    const card = copyOf(w);
     if (!card) continue;
+    if (card.topic !== w.topic) { card.topic = w.topic; wordsChanged = true; }   // the card follows its word's topic
 
-    const cardBox = boxFrom(card.target);
+    const cardBox = boxFrom(card);
+    if (p.cardBox !== cardBox) { p.cardBox = cardBox; progressChanged = true; }   // remembered for "Restore card"
     if (cardBox === NUM_BOXES && !p.gold) {
       p.gold = true;
       progressChanged = true;
@@ -1947,7 +2392,15 @@ function syncMedals() {
   if (progressChanged) saveProgress();
   if (wordsChanged) saveWords();
 
-  if (!mapReady) return;
+  if (!mapReady) {
+    if (hallUnlocked()) unlockHall();   // old silver words: no event, the button is simply there
+    return;
+  }
+  // the first silver word: the Hall of Brain is unlocked (the button is in "Show all words")
+  if (news.some((n) => n.type === "silver") && !hallFlag()) {
+    toast('\u{1F3C6} Hall of Brain unlocked! Find it under "Show all words". All your silver and gold words are collected there.', 8000);
+  }
+  if (news.some((n) => n.type === "silver")) unlockHall();
   for (const n of news) {
     const q = '"' + n.w.target + '"';
     if (n.type === "silver" || n.type === "gold") {
@@ -1963,11 +2416,6 @@ function syncMedals() {
       });
     } else if (n.type === "card") {
       toast('\u{1F948} The reverse card for ' + q + ' was added to box 1.');
-    } else if (n.type === "gold") {
-      toast("\u{1F947} " + q + " is now gold! You know it in both directions.");
-    } else if (n.type === "clash") {
-      toast("\u{1F948} " + q + ' is silver, but its reverse card can not be added: the answer "' + n.w.hint +
-        '" already exists. Edit the hint of ' + q + ' in "Show all words" (for example "' + n.w.hint + ' (note)"), then the card is added.', 8000);
     }
   }
   flushToasts();   // show the peek windows (or the bubbles) now, if no window is open
@@ -2058,7 +2506,7 @@ function showNextPeek() {
   const nodes = currentMap.nodes;
   const i = nodes.findIndex((n) => n.topic.toLowerCase() === ev.topic.toLowerCase());
   const p = topicProgress(ev.topic);
-  const fresh = wordsInTopic(ev.topic).some((w) => boxFrom(w.target) === 0);
+  const fresh = wordsInTopic(ev.topic).some((w) => boxFrom(w) === 0);
   const state = fresh ? "has-new" : "done";
 
   if (ev.kind === "unlock") {
@@ -2122,6 +2570,344 @@ function checkBox1Room() {
   wasBox1Full = full;
 }
 
+//---------- on-screen keyboard ----------
+// A clickable keyboard under the answer field. It follows the language of the answer of the current word.
+// Layouts are data (KB_LAYOUTS): rows of keys separated by spaces; "n" = normal layer, "s" = shift layer.
+// Without "s" the shift layer is the upper case of the normal one (language aware: Turkish i -> İ).
+// Keys type real characters. Vietnamese tone keys are combining marks: they join the letter before them (Unicode NFC).
+
+const KB_STORAGE = "wocable-keyboard";
+const KB_DIGITS = { n: "1 2 3 4 5 6 7 8 9 0 - '", s: "! @ # $ % ^ & * ( ) _ \"" };
+
+// Latin QWERTY layout plus a row of extra letters of the language
+function latinLayout(extra) {
+  const rows = [KB_DIGITS, { n: "q w e r t y u i o p" }, { n: "a s d f g h j k l" }, { n: "z x c v b n m , ." }];
+  if (extra) rows.push({ n: extra });
+  return { rows };
+}
+
+// extra letters of Latin script languages (QWERTY plus this row)
+const KB_EXTRA = {
+  af: "ê è é ë ï ô ö û", az: "ə ç ğ ı ö ş ü", ca: "à é è í ï ò ó ú ü ç", cs: "á č ď é ě í ň ó ř š ť ú ů ý ž",
+  cy: "â ê î ô û ŵ ŷ", da: "æ ø å", es: "á é í ó ú ü ñ ¿ ¡", et: "ä ö õ ü š ž", eu: "ñ ç", fi: "å ä ö",
+  fr: "é è ê ë à â ç î ï ô ù û ü œ æ ÿ", ga: "á é í ó ú", gl: "á é í ó ú ü ñ", hr: "č ć đ š ž", hu: "á é í ó ö ő ú ü ű",
+  is: "á é í ó ú ý þ æ ö ð", it: "à è é ì í ò ó ù ú", lt: "ą č ę ė į š ų ū ž", lv: "ā č ē ģ ī ķ ļ ņ š ū ž",
+  mt: "ċ ġ ħ ż", nl: "é è ë ï ó ö ü", no: "æ ø å", pl: "ą ć ę ł ń ó ś ź ż", pt: "á à â ã ç é ê í ó ô õ ú",
+  ro: "ă â î ș ț", sk: "á ä č ď é í ĺ ľ ň ó ô ŕ š ť ú ý ž", sl: "č š ž", sv: "å ä ö", tk: "ä ç ž ň ö ş ü ý",
+  bs: "č ć đ š ž", en: "", id: "", ms: "", tl: "", sw: "", so: "", zu: ""
+};
+
+const KB_LAYOUTS = {
+  de: { rows: [{ n: "1 2 3 4 5 6 7 8 9 0 - '", s: "! \" § $ % & / ( ) = _ ?" }, { n: "q w e r t z u i o p ü" }, { n: "a s d f g h j k l ö ä" }, { n: "y x c v b n m ß , ." }] },
+  tr: { rows: [KB_DIGITS, { n: "q w e r t y u ı o p ğ ü" }, { n: "a s d f g h j k l ş i" }, { n: "z x c v b n m ö ç ." }] },
+  vi: { rows: [KB_DIGITS, { n: "q w e r t y u i o p" }, { n: "a s d f g h j k l" }, { n: "z x c v b n m , ." },
+    { n: "ă â ê ô ơ ư đ" }, { n: "́ ̀ ̉ ̃ ̣" }] },   // last row: tone marks (acute, grave, hook, tilde, dot below)
+  ar: { rows: [
+    { n: "ذ 1 2 3 4 5 6 7 8 9 0 - =", s: "ّ ! @ # $ % ^ & * ) ( _ +" },
+    { n: "ض ص ث ق ف غ ع ه خ ح ج د", s: "َ ً ُ ٌ لإ إ ‘ ÷ × ؛ < >" },
+    { n: "ش س ي ب ل ا ت ن م ك ط", s: "ِ ٍ ] [ لأ أ ـ ، / : \"" },
+    { n: "ئ ء ؤ ر لا ى ة و ز ظ", s: "~ ْ } { لآ آ ’ , . ؟" }] }
+};
+for (const code of Object.keys(KB_EXTRA)) {
+  if (!KB_LAYOUTS[code]) KB_LAYOUTS[code] = latinLayout(KB_EXTRA[code]);
+}
+
+// the keys of one row in one layer
+function kbRowKeys(row, shift, lang) {
+  const normal = row.n.split(" ");
+  if (!shift) return normal;
+  if (row.s) return row.s.split(" ");
+  return normal.map((k) => {
+    let up = k;
+    try { up = k.toLocaleUpperCase(lang === "other" ? undefined : lang); } catch (err) { up = k.toUpperCase(); }
+    return Array.from(up).length === Array.from(k).length ? up : k;   // ß would become SS: keep it
+  });
+}
+
+// the keyboard is on by default only where a mouse is the usual input (not on phones)
+let kbVisible = (() => {
+  try {
+    const saved = localStorage.getItem(KB_STORAGE);
+    if (saved === "on" || saved === "off") return saved === "on";
+  } catch (err) { /* no storage: use the default */ }
+  return matchMedia("(hover: hover) and (pointer: fine)").matches && innerWidth >= 700;
+})();
+const keyboards = [];
+
+// Puts text at the cursor of the input. Marks are joined to the letter before them (NFC).
+function kbInsert(input, text) {
+  if (input.disabled) return;
+  const start = input.selectionStart == null ? input.value.length : input.selectionStart;
+  const end = input.selectionEnd == null ? start : input.selectionEnd;
+  const before = norm(input.value.slice(0, start) + text);
+  input.value = before + input.value.slice(end);
+  input.setSelectionRange(before.length, before.length);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+// Deletes the selection, or the letter before the cursor
+function kbBackspace(input) {
+  if (input.disabled) return;
+  const start = input.selectionStart == null ? input.value.length : input.selectionStart;
+  const end = input.selectionEnd == null ? start : input.selectionEnd;
+  let before = input.value.slice(0, start);
+  if (start === end) before = letters(before).slice(0, -1).join("");
+  input.value = before + input.value.slice(end);
+  input.setSelectionRange(before.length, before.length);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+// Creates a keyboard. It types into the input that was focused last (see kb.bind).
+// getSide() tells which language to use for the first input ("hint" or "target" side).
+// Returns { el, toggle, refresh, bind }: put "toggle" (button) and "el" (the keyboard) into the page.
+function createKeyboard(input, getSide) {
+  const el = document.createElement("div");
+  el.className = "osk";
+  el.dir = "ltr";   // a keyboard is laid out like the real one, whatever the writing direction is
+  const keysBox = document.createElement("div");
+  const note = document.createElement("p");
+  note.className = "osk-note";
+  el.append(keysBox, note);
+
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "osk-toggle";
+  toggle.textContent = "⌨ Keyboard";
+  toggle.title = "Show or hide the on-screen keyboard";
+
+  let current = null, sideFn = null;     // the input that gets the typed characters, and its language side
+  let lang = null, kind = "", keys = [], noteTimer = 0, revertTimer = 0;
+  // baseShift is what the user chose with the shift key; shift is what is shown right now
+  // (it can differ for a moment, when a typed capital letter is lit up)
+  let baseShift = false, shift = false;
+
+  function show() {
+    const layout = lang && KB_LAYOUTS[lang];
+    const allowed = !kb.condition || kb.condition();
+    toggle.hidden = !allowed || (current !== null && !layout);
+    el.hidden = !allowed || !layout || !kbVisible;
+    toggle.setAttribute("aria-pressed", String(kbVisible));
+  }
+
+  // builds the keys of the current language and layer
+  function build() {
+    keysBox.innerHTML = "";
+    keys = [];
+    const layout = lang && KB_LAYOUTS[lang];
+    if (!layout) return;
+    const addKey = (parent, label, cls, onClick, ch) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "osk-key " + (cls || "");
+      b.textContent = label;
+      b.addEventListener("mousedown", (e) => e.preventDefault());   // the field keeps the focus
+      b.addEventListener("click", () => { if (current) { onClick(); current.focus(); if (kind === "textarea") setTimeout(() => kb.refresh(), 0); } });
+      parent.appendChild(b);
+      if (ch) keys.push({ ch, b });
+      return b;
+    };
+    for (const row of layout.rows) {
+      const r = document.createElement("div");
+      r.className = "osk-row";
+      for (const k of kbRowKeys(row, shift, lang)) {
+        const label = /\p{M}/u.test(k) ? "◌" + k : k;   // a mark alone is shown on a dotted circle
+        const b = addKey(r, label, "", () => kbInsert(current, k), k);
+        b.lang = lang === "other" ? "" : lang;
+      }
+      keysBox.appendChild(r);
+    }
+    const last = document.createElement("div");
+    last.className = "osk-row";
+    const sh = addKey(last, "⇧", "osk-wide" + (baseShift ? " on" : ""), () => { baseShift = !baseShift; shift = baseShift; build(); });
+    sh.title = "Shift";
+    addKey(last, "space", "osk-space", () => kbInsert(current, " "));
+    const bs = addKey(last, "⌫", "osk-wide", () => kbBackspace(current));
+    bs.title = "Backspace";
+    // in a text area (Add Vocabulary) the separator and a new line are needed too
+    if (kind === "textarea") {
+      addKey(last, ";", "osk-wide", () => kbInsert(current, ";"));
+      addKey(last, "⏎", "osk-wide", () => kbInsert(current, "\n")).title = "New line";
+    }
+    keysBox.appendChild(last);
+  }
+
+  // shows the normal layer again after a typed capital letter was lit up
+  function armRevert() {
+    clearTimeout(revertTimer);
+    if (shift === baseShift) return;
+    const forLang = lang;
+    revertTimer = setTimeout(() => { if (lang === forLang) { shift = baseShift; build(); } }, 450);
+  }
+
+  // lights up the key of a typed character (the character counts, not the physical key)
+  function flash(ch) {
+    let hit = keys.find((k) => k.ch === ch);
+    if (!hit) {
+      // maybe it is on the other layer: show that layer for a moment
+      const layout = lang && KB_LAYOUTS[lang];
+      const other = layout && layout.rows.some((r) => kbRowKeys(r, !shift, lang).includes(ch));
+      if (other) {
+        shift = !shift;
+        build();
+        hit = keys.find((k) => k.ch === ch);
+      }
+    }
+    armRevert();
+    if (hit) {
+      hit.b.classList.add("hit");
+      setTimeout(() => hit.b.classList.remove("hit"), 300);
+      return;
+    }
+    // a letter that this keyboard does not have: tell it (typing still works)
+    if (lang && KB_LAYOUTS[lang] && /\p{L}/u.test(ch)) {
+      note.textContent = "“" + ch + "” is not on this keyboard";
+      clearTimeout(noteTimer);
+      noteTimer = setTimeout(() => { note.textContent = ""; }, 2500);
+    }
+  }
+
+  toggle.addEventListener("click", () => {
+    kbVisible = !kbVisible;
+    try { localStorage.setItem(KB_STORAGE, kbVisible ? "on" : "off"); } catch (err) { /* ignore */ }
+    refreshKeyboards();
+  });
+
+  const kb = {
+    el, toggle,
+    condition: null,   // optional: returns false while the keyboard has to stay away (e.g. no edit mode)
+    // reads the language again (new word, new settings, cursor in another column)
+    refresh() {
+      const code = current && sideFn ? langOf(sideFn()) : null;
+      const newKind = current && current.tagName === "TEXTAREA" ? "textarea" : "input";
+      if (code !== lang || newKind !== kind) {
+        lang = code;
+        kind = newKind;
+        baseShift = shift = false;
+        clearTimeout(revertTimer);
+        build();
+      }
+      note.textContent = "";
+      show();
+    },
+    // connects an input or text area: it gets the keyboard when it has the focus
+    bind(field, fn) {
+      const activate = () => { current = field; sideFn = fn; kb.refresh(); };
+      field.addEventListener("focus", activate);
+      field.addEventListener("input", (e) => {
+        if (current === field && e.inputType === "insertText" && e.data) flash(Array.from(norm(e.data)).pop());
+      });
+      if (field.tagName === "TEXTAREA") {
+        // the language can change when the cursor moves from the hint to the answer of a line
+        for (const type of ["keyup", "click"]) field.addEventListener(type, () => { if (current === field) kb.refresh(); });
+      }
+      if (document.activeElement === field) activate();
+    }
+  };
+  keyboards.push(kb);
+  if (input) kb.bind(input, getSide);
+  kb.refresh();
+  return kb;
+}
+
+function refreshKeyboards() {
+  for (let i = keyboards.length - 1; i >= 0; i--) {
+    if (!keyboards[i].el.isConnected) keyboards.splice(i, 1);   // windows that were closed
+    else keyboards[i].refresh();
+  }
+}
+
+// keyboard of the game: the language follows the answer of the current word (reverse cards swap the languages)
+gameKeyboard = createKeyboard(document.querySelector("#guess"), () => (pick ? sideOf(pick, "target") : "target"));
+document.querySelector("#go").after(gameKeyboard.toggle);
+document.querySelector("#go").parentElement.after(gameKeyboard.el);
+gameKeyboard.refresh();
+
+// keyboard of "Add Vocabulary": before a separator (; or Tab) in a line the hint language is used, after it the answer language
+const vocabText = document.querySelector("#vocab-text");
+const vocabKeyboard = createKeyboard(null, null);
+vocabKeyboard.bind(vocabText, () => {
+  const before = vocabText.value.slice(0, vocabText.selectionStart);
+  const line = before.slice(before.lastIndexOf("\n") + 1);
+  return /[\t;\u061B\uFF1B]/.test(line) ? "target" : "hint";
+});
+vocabText.after(vocabKeyboard.toggle);
+vocabKeyboard.toggle.after(vocabKeyboard.el);
+
+// keyboard of the word list: only while editing; the fields of the table are connected when the table is built
+const listKeyboard = createKeyboard(null, null);
+listKeyboard.condition = () => listMode === "edit";
+const listActions = document.querySelector(".list-actions");
+listActions.before(listKeyboard.toggle);
+listKeyboard.toggle.after(listKeyboard.el);
+listKeyboard.refresh();
+
+//---------- settings window ----------
+// Language and writing direction of the hints and of the answers. One word list has one pair of languages.
+// Right now the language sets the direction (and the lang attribute); the keyboard follows later.
+
+const settingsDialog = document.querySelector("#settings-dialog");
+
+// Marks the fixed parts of the page (the answer field) with the language and direction of the answers.
+// The words themselves are marked when they are shown.
+function applyLanguageToPage() {
+  tagText(document.querySelector("#guess"), "target");
+  refreshKeyboards();
+  // the text area for pasted words has no fixed language: every line shows its own direction
+  document.querySelector("#vocab-text").dir = "auto";
+}
+
+// Fills the language and direction drop-downs once.
+function buildSettingsFields() {
+  for (const side of ["hint", "target"]) {
+    const lang = document.querySelector("#set-" + side + "-lang");
+    for (const code of Object.keys(LANGUAGES)) {
+      const option = document.createElement("option");
+      option.value = code;
+      option.textContent = LANGUAGES[code].name;
+      lang.appendChild(option);
+    }
+    const dir = document.querySelector("#set-" + side + "-dir");
+    for (const [value, label] of [["auto", "Automatic (by language)"], ["ltr", "Left to right"], ["rtl", "Right to left"]]) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = label;
+      dir.appendChild(option);
+    }
+  }
+}
+buildSettingsFields();
+
+// tells for which of the chosen languages an on-screen keyboard exists
+function updateKeyboardNote() {
+  const has = (side) => !!KB_LAYOUTS[document.querySelector("#set-" + side + "-lang").value];
+  const word = (side) => (has(side) ? "available" : "not available (use the keyboard of your device)");
+  document.querySelector("#set-kb-note").textContent =
+    "On-screen keyboard: hint language " + word("hint") + ", answer language " + word("target") + ".";
+}
+for (const side of ["hint", "target"]) document.querySelector("#set-" + side + "-lang").addEventListener("change", updateKeyboardNote);
+
+document.querySelector("#open-settings").addEventListener("click", () => {
+  for (const side of ["hint", "target"]) {
+    document.querySelector("#set-" + side + "-lang").value = settings[side + "Lang"];
+    document.querySelector("#set-" + side + "-dir").value = settings[side + "Dir"];
+  }
+  updateKeyboardNote();
+  settingsDialog.showModal();
+});
+document.querySelector("#settings-cancel").addEventListener("click", () => settingsDialog.close());
+document.querySelector("#settings-save").addEventListener("click", () => {
+  settings = sanitizeSettings({
+    hintLang: document.querySelector("#set-hint-lang").value,
+    hintDir: document.querySelector("#set-hint-dir").value,
+    targetLang: document.querySelector("#set-target-lang").value,
+    targetDir: document.querySelector("#set-target-dir").value
+  });
+  saveSettings();
+  applyLanguageToPage();
+  settingsDialog.close();
+  if (!document.querySelector("#game").hidden) newGame();   // show the current word with the new settings
+});
+
 //---------- guided tour ----------
 // A short tour for new users: every step darkens the page, leaves a hole around one element and shows a bubble with the text.
 // It starts by itself on the first visit, and the "?" button at the top right starts it again.
@@ -2130,7 +2916,7 @@ const tourSteps = [
   { target: null, page: "game", title: "Welcome to Wocable!",
     text: "This quick tour shows how everything works. It takes about a minute." },
   { target: "#game", page: "game", title: "Practice",
-    text: "You see a word and type its translation. You have 3 tries, and upper/lower case counts. Colors: green = right letter in the right place, yellow = letter is in the word but elsewhere, gray = not in the word." },
+    text: "You see a word and type its translation. You have 3 tries, and upper/lower case counts. The Keyboard button shows an on-screen keyboard for your answer language. Colors: green = right letter in the right place, yellow = letter is in the word but elsewhere, gray = not in the word." },
   { target: "#boxView", page: "game", title: "Boxes",
     text: "Your words live in boxes 0 to 8. Right on the first try: +2 boxes. Right in 2 or 3 tries: +1. Wrong: -2. Words in low boxes come up more often. Box 0 holds new words that are not learned yet." },
   { target: "#open-vocab", page: "game", title: "Add Vocabulary",
@@ -2138,11 +2924,13 @@ const tourSteps = [
   { target: "#open-new", page: "game", title: "New words",
     text: "Learn 5 new words at a time in four short exercises: read, connect, write, test. The button is locked when there are no new words, or when box 1 already has 25 words or more. Practice first, then add new ones." },
   { target: "#open-list", page: "game", title: "Show all words",
-    text: "See every word with its box. Sort, search, edit or delete words." },
+    text: "See every word with its box. Sort, search, edit or delete words. With your first silver word the Hall of Brain button appears here: all your silver and gold word pairs in one place." },
   { target: "#map", page: "map", title: "Overview (the map)",
     text: "Every circle is a topic. Red = locked, green = new words waiting, violet = nothing new left. A circle opens when all words of the topic above are in box 1 or higher. Click a green circle to learn its words. When words reach box 8 the circle fills with silver, and with gold when the reverse card gets there too." },
   { target: "#open-backup", page: "game", title: "Backup",
     text: "Your words and progress are saved only in this browser. Export a backup from time to time. Import brings it back, for example on another device." },
+  { target: "#open-settings", page: "game", title: "Settings",
+    text: "Choose the languages of your word list, for example Arabic answers. This sets the writing direction and the on-screen keyboard. One word list has one pair of languages." },
   { target: null, page: "game", title: "That's it!",
     text: "Have fun learning. Press the ? at the top right to see this tour again." }
 ];
@@ -2238,7 +3026,9 @@ document.addEventListener("keydown", (e) => {
 buildLogos();
 loadWords();
 ensureTopics();    // every word needs a topic (old words get "Grundwortschatz")
+migrateToIds();    // every word gets an id and the progress moves to the ids (once)
 migrateToBox0();   // must run after loadWords() and before the first view/game
+applyLanguageToPage();   // language and direction of the page parts
 buildView();
 updateView();
 newGame();

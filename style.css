@@ -53,6 +53,7 @@ button:disabled { opacity: 0.5; cursor: default; }
   font-weight: bold;
   border-radius: 6px;
 }
+#board span, #new-board span { vertical-align: top; }
 #board p, #new-board p { margin: 4px 0; }
 
 
@@ -71,7 +72,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 #topbar .logo { grid-column: 1; justify-self: start; }
 /* small backup button at the top right */
 #topbar-right { grid-column: 3; justify-self: end; display: flex; gap: 6px; align-items: center; }
-#open-backup, #open-help { white-space: nowrap; font-size: 0.8rem; padding: 4px 10px; border-radius: 10px; color: #6b6150; }
+#open-backup, #open-help, #open-settings { white-space: nowrap; font-size: 0.8rem; padding: 4px 10px; border-radius: 10px; color: #6b6150; }
 #open-help { font-weight: 700; padding: 4px 11px; }
 #menu { grid-column: 2; display: flex; justify-content: center; gap: 10px; }
 #menu button { font-size: 1rem; padding: 9px 18px; border-radius: 999px; }
@@ -267,7 +268,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
 #new-dialog button, #vocab-dialog button, #list-dialog button { font-size: 1.1em; padding: 8px 18px; }
 
 /* forms are left aligned, the learning screens are centered */
-#vocab-dialog, #list-dialog, #backup-dialog { text-align: left; }
+#vocab-dialog, #list-dialog, #backup-dialog, #settings-dialog { text-align: left; }
 
 /* result window after a word */
 #correct {
@@ -337,7 +338,9 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
 /* ---------- 5 phone ---------- */
 @media (max-width: 1000px) {
   /* not enough room for logo and menu side by side: logo (and the backup button) on top, menu below */
-  #topbar { grid-template-columns: 1fr auto; gap: 12px; }
+  #topbar { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+  #topbar-right { gap: 4px; }
+  #open-backup, #open-help, #open-settings { padding: 4px 7px; }
   #topbar .logo { grid-column: 1; grid-row: 1; }
   #topbar-right { grid-column: 2; grid-row: 1; }
   #menu { grid-column: 1 / -1; grid-row: 2; justify-self: center; }
@@ -523,3 +526,80 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
 #tour-skip::before { content: "\2716"; color: #d12b2b; margin-right: 6px; font-weight: 700; }
 #tour-next { background: var(--chip); border-color: #dccfae; font-weight: 700; }
 #tour-next::after { content: "\2192"; margin-left: 6px; }
+
+/* Settings window: language and direction of the hints and answers */
+#settings-dialog { width: min(520px, 92vw); }
+#settings-dialog h3 { margin-top: 0; }
+.settings-grid { display: grid; grid-template-columns: auto 1fr; gap: 10px 14px; align-items: center; margin: 14px 0 18px; }
+.settings-grid select { font-size: 1rem; padding: 6px 8px; }
+#settings-cancel::before { content: "\2716"; color: #d12b2b; margin-right: 8px; font-weight: 700; }
+#settings-save::before { content: "\1F4BE"; margin-right: 8px; }
+.rev-mark { white-space: nowrap; }
+
+/* empty box at the end of a guess: all letters are right but letters are still missing */
+#board span.empty { background: #fff; border: 2px solid #c9c2b3; color: transparent; }
+.restore-card { font-size: 0.8rem; padding: 2px 8px; border-radius: 8px; white-space: nowrap; }
+
+/* ---------- on-screen keyboard ---------- */
+.osk { display: block; box-sizing: border-box; width: 100%; max-width: 420px; margin: 12px auto; padding: 8px; background: #f1ece0;
+  border: 1px solid #d8d0bd; border-radius: 12px; user-select: none; -webkit-user-select: none; }
+.osk[hidden] { display: none; }
+.osk-row { display: flex; justify-content: center; gap: 4px; margin: 4px 0; }
+.osk-key { flex: 1 1 0; min-width: 0; height: 40px; padding: 0 2px; font-size: 1.15rem; font-weight: 600;
+  background: #fff; color: #222; border: 1px solid #cfc7b3; border-radius: 7px; box-shadow: 0 2px 0 #cfc7b3; }
+.osk-key:hover:not(:disabled) { background: #f7f3ea; }
+.osk-key:active, .osk-key.hit { background: #cfe8d6; transform: translateY(1px); }
+.osk-key.osk-wide { flex: 1.5 1 0; background: #e6dfcf; }
+.osk-key.osk-wide.on { background: #cfe8d6; }
+.osk-key.osk-space { flex: 6 1 0; font-weight: 400; color: #777; }
+.osk-note { min-height: 1.2em; margin: 4px 0 0; font-size: 0.85rem; color: #a33; text-align: center; }
+.osk-toggle { margin-left: 8px; font-size: 0.9rem; padding: 6px 12px; border-radius: 10px; }
+.osk-toggle[hidden] { display: none; }
+#vocab-dialog .osk, #list-dialog .osk { max-width: 560px; }
+.osk-toggle { margin: 6px 0; }
+
+/* the dialogs have the same background as the practice page */
+#vocab-dialog, #list-dialog, #backup-dialog, #new-dialog, #settings-dialog, #hall-dialog { background: var(--page-bg); }
+
+/* settings note and Hall of Brain */
+.settings-note { font-size: 0.85rem; color: #6b6048; margin: 0 0 14px; }
+#hall-dialog { width: min(560px, 94vw); max-height: 90vh; text-align: left; }
+#hall-dialog h3 { margin-top: 0; }
+#hall-total { font-size: 1.3rem; font-weight: 700; margin: 4px 0 8px; }
+#hall-dialog h4 { margin: 16px 0 6px; }
+.hall-list { margin: 0 0 8px; padding-left: 22px; }
+.hall-list li { padding: 2px 0; }
+.hall-empty { color: #7a705c; margin: 4px 0; }
+#hall-close::before { content: "\2716"; color: #d12b2b; margin-right: 8px; font-weight: 700; }
+#list-hall::before { content: "\1F3C6"; margin-right: 6px; }
+
+/* Hall of Brain button under the title of the word list; list without bullet points */
+#list-hall { margin: 0 0 10px; font-size: 1em; padding: 6px 14px; }
+.hall-list { list-style: none; padding-left: 0; }
+
+/* Hall of Brain: two columns (one on narrow screens), the words flow down the left column first */
+#hall-dialog { width: min(760px, 94vw); }
+.hall-list { columns: 2; column-gap: 32px; }
+.hall-list li { break-inside: avoid; }
+@media (max-width: 560px) { .hall-list { columns: 1; } }
+
+/* Hall of Brain: title biggest, then Silver/Gold, the total is smaller; arrows in one column */
+#hall-dialog h3 { font-size: 1.8rem; }
+#hall-dialog h4 { font-size: 1.3rem; margin: 18px 0 6px; }
+#hall-total { font-size: 1rem; font-weight: 600; color: #555; }
+.hall-list li { display: grid; grid-template-columns: minmax(0, 5fr) 1.6em minmax(0, 6fr); align-items: baseline; }
+.hall-arrow { text-align: center; color: #8a7f68; }
+
+/* Add Vocabulary: topic hint and the drop-down list of topics with room */
+.topic-hint { margin: 4px 0 8px; font-size: 0.9rem; color: #6b6048; }
+.topic-combo { position: relative; max-width: 420px; }
+#vocab-topics { position: absolute; left: 0; right: 0; top: 100%; z-index: 20; margin: 0; padding: 4px; list-style: none;
+  max-height: 240px; overflow-y: auto; background: #fff; border: 1px solid #c4b496; border-radius: 10px; box-shadow: 0 6px 18px rgba(0,0,0,.18); }
+#vocab-topics[hidden] { display: none; }
+#vocab-topics li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 10px; border-radius: 7px; cursor: pointer; }
+#vocab-topics li:hover, #vocab-topics li.active { background: #cfe8d6; }
+#vocab-topics .topic-count { color: #7a705c; font-variant-numeric: tabular-nums; }
+#vocab-topics .topic-count.low { color: #b5523b; font-weight: 700; }
+#vocab-topics li.topic-none { cursor: default; color: #7a705c; font-size: 0.9rem; }
+#vocab-topics li.topic-none:hover { background: none; }
+#vocab-dialog > .osk-toggle, #list-dialog > .osk-toggle { width: auto; margin-left: auto; margin-right: auto; font-size: 0.9rem; padding: 6px 12px; }

@@ -4,11 +4,18 @@ Wocable is a small vocabulary trainer in the style of Wordle. You see a word (th
 
 It runs completely in the browser. There is no account and no server: your words and your progress are stored in your own browser (`localStorage`).
 
+## Try it out
+
+**https://stelkens.github.io/wocable/**
+
+Open the link in any modern browser, on a PC or on a phone. No sign-up needed.
+
 ## Playing
 
 - You get **3 tries** per word. Guessing is **case-sensitive**: `Haus` and `haus` are different answers.
 - Letter colors: green = right letter in the right place, yellow = letter is in the word but elsewhere, gray = not in the word.
 - After each word a result window shows the word pair and how the word moved between boxes.
+- If all letters you typed are green but the word is longer, empty boxes at the end show that letters are still missing.
 
 ### The boxes
 
@@ -39,9 +46,9 @@ Apfel ; apple
 You can separate hint and answer with `;` or with a Tab (so you can paste from a spreadsheet).
 
 - A **topic** groups words (for example "Body" or "Animals"). A topic holds **5 to 15 words**. If a topic is full, the rest stays in the text field so you can put it into another topic.
-- Every answer can only exist once in the whole list (upper/lower case is ignored for this check).
+- Every word pair can only exist once in the whole list (upper/lower case is ignored for this check). Reverse cards (see below) are not part of this check.
 
-Open **Show all words** to see everything, sort and search it, edit hints, answers and topics, and delete words.
+Open **Show all words** to see everything, sort and search it, edit hints, answers and topics, and delete words. Reverse cards can be edited and deleted too.
 
 ## Learning new words
 
@@ -70,14 +77,30 @@ The next circle opens when **all words of the topic above are at least in box 1*
 - When the reverse card reaches box 8 as well, the word becomes **gold**.
 - A word loses its silver and gold when it falls back into box 1. Gold is also lost when the reverse card falls into box 1.
 - On the map the circle fills from the left with gold, then silver. Below the name you see how many words are silver and gold.
-- Reverse cards do not count as topic words, but they count in the boxes. They are shown with a ↔ in the word list and are deleted together with their original word.
-- If the answer of a reverse card already exists (for example two words with the hint "Bank"), the card can not be added. Edit the hint of the word (for example "Bank (Geld)") and the card is added.
+- Reverse cards do not count as topic words, but they count in the boxes. They are shown with a ↔ in the word list and are deleted together with their original word. A reverse card may have the same answer as another word (for example two words with the hint "Bank").
+- A reverse card is made once, when the word becomes silver. If you delete a card by mistake, it does **not** come back by itself. While the word is still silver and in box 8, the word list shows a **Restore card** button; the card returns to the box it was in.
+
+## Hall of Brain
+
+With your first silver word, the **Hall of Brain** button appears under the title of **Show all words**. It shows the total number of silver and gold word pairs, then all silver pairs, then all gold pairs (a gold word is only listed under gold).
+
+## Languages, writing direction and keyboard
+
+The gear button (⚙️) in the top bar opens the **settings**. Choose the language of the hints and of the answers, and the writing direction (automatic by language, left to right, or right to left). Arabic, Hebrew, Persian, Urdu and some other languages are written right to left. One word list uses one pair of languages. The settings are saved in your browser and are part of the backup.
+
+The **Keyboard** button next to Check shows an on-screen keyboard that follows the language of the answer (reverse cards swap the languages). It has Shift, Space and Backspace, and keys light up when you type on your real keyboard.
+
+- Layouts: Arabic, Turkish, Vietnamese (with tone keys), German, English, and many other Latin-script languages with their special letters (for example Finnish). For other languages (for example Russian, Greek, Hebrew, Chinese, Japanese) use the keyboard of your device. The settings window tells you if a keyboard exists for the chosen language.
+- It is also used in **Add Vocabulary** (before the `;` of a line the hint language, after it the answer language) and while editing in **Show all words**.
+- Show or hide it with the button. The choice is remembered. It is on by default on a PC and off on phones.
+- Guessing stays strict: only the exact answer counts, including accents, tone marks and case.
 
 ## Backup and Saving
 
 The data lives only in the browser you are using. If you clear your browser data, it is gone. Use **Backup** (small button at the top right):
 
-- **Export** creates a text/file with all words, progress and map state.
+- **Export** creates a text/file with all words, progress, map state and settings.
+- Backups from older versions can still be imported.
 - **Import** replaces everything with a backup. Use it to move to another device or browser.
 
 Make a backup from time to time!

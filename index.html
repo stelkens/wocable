@@ -27,6 +27,7 @@
     </nav>
     <!-- top right: "?" restarts the tour, and the small backup button -->
     <div id="topbar-right">
+      <button type="button" id="open-settings" title="Settings" aria-label="Settings">&#9881;&#65039;</button>
       <button type="button" id="open-help" title="Show the tour" aria-label="Show the tour">?</button>
       <button type="button" id="open-backup">Backup</button>
     </div>
@@ -92,8 +93,10 @@
     <div class="logo" role="img" aria-label="Wocable"></div>
     <h3>Add Vocabulary</h3>
     <div>
-      <label>Topic <input id="vocab-topic" list="topic-list" placeholder="e.g. Body1"></label>
+      <div class="topic-combo"><label>Topic <input id="vocab-topic" placeholder="e.g. Body1" autocomplete="off"></label>
+        <ul id="vocab-topics" role="listbox" hidden></ul></div>
       <datalist id="topic-list"></datalist>
+      <p class="topic-hint">A topic holds 5 to 15 words. A new topic needs at least 5 words right away. Choose one of your topics from the list or type a new name.</p>
     </div>
     <p>Per line: <code>word ; translation</code> (Separator: ; or Tab)</p>
     <textarea id="vocab-text" rows="12" cols="40"></textarea>
@@ -108,6 +111,7 @@
   <dialog id="list-dialog">
     <div class="logo" role="img" aria-label="Wocable"></div>
     <h3 id="list-title">All words</h3>
+    <div><button id="list-hall" hidden>Hall of Brain</button></div>
     <p id="list-msg"></p>
 
     <div class="list-toolbar">
@@ -128,12 +132,12 @@
     </div>
 
     <div class="list-actions">
+      <button id="list-close">Close</button>
+      <button id="list-cancel" hidden>Cancel</button>
       <button id="list-edit">Edit</button>
       <button id="list-delete">Delete</button>
-      <button id="list-close">Close</button>
       <button id="list-delete-confirm" hidden>Delete selected (0)</button>
       <button id="list-save" hidden>Save all</button>
-      <button id="list-cancel" hidden>Cancel</button>
     </div>
   </dialog>
 
@@ -151,6 +155,39 @@
   </dialog>
 
   <!-- backup -->
+  <!-- Hall of Brain: all silver and gold word pairs -->
+  <dialog id="hall-dialog">
+    <h3>🏆 Hall of Brain</h3>
+    <p id="hall-total"></p>
+    <div id="hall-content"></div>
+    <div class="actions">
+      <button id="hall-close">Close</button>
+    </div>
+  </dialog>
+
+  <!-- settings: language and writing direction of the hints and of the answers -->
+  <dialog id="settings-dialog">
+    <h3>Settings</h3>
+    <p>Choose the languages of your word list. This sets the writing direction, for example right to left for Arabic. Your words are not changed.</p>
+    <div class="settings-grid">
+      <label for="set-hint-lang">Hint language</label>
+      <select id="set-hint-lang"></select>
+      <label for="set-hint-dir">Hint direction</label>
+      <select id="set-hint-dir"></select>
+      <label for="set-target-lang">Answer language</label>
+      <select id="set-target-lang"></select>
+      <label for="set-target-dir">Answer direction</label>
+      <select id="set-target-dir"></select>
+    </div>
+    <p id="set-kb-note" class="settings-note"></p>
+    <div class="actions">
+      <button id="settings-cancel">Cancel</button>
+      <div class="actions-right">
+        <button id="settings-save">Save</button>
+      </div>
+    </div>
+  </dialog>
+
   <dialog id="backup-dialog">
     <h3>Backup</h3>
     <p>Export creates a text with all your words and progress. Import replaces everything with a backup.</p>
