@@ -641,6 +641,11 @@ function topicWarning() {
     small.map(([n, c]) => n + " (" + c + ")").join(", ") + ".";
 }
 
+// Two words are the same only when hint AND answer are the same (so "Hund ; dog" and "🐶 ; dog" can both exist).
+function pairKey(hint, target) {
+  return fold(hint, "hint") + "\u0001" + fold(target);
+}
+
 // Fills the suggestion list of all topic fields (the <datalist id="topic-list">).
 function updateTopicList() {
   const list = document.querySelector("#topic-list");
@@ -763,13 +768,13 @@ document.querySelector("#vocab-save").addEventListener("click", () => {
 
   // set of all targets we already have (lower case, so "House" and "house" count as the same word)
   // (reverse cards are not counted: a card may have the same answer as a normal word)
-  const known = new Set(words.filter((w) => !w.rev).map((w) => fold(w.target)));
+  const known = new Set(words.filter((w) => !w.rev).map((w) => pairKey(w.hint, w.target)));
   const room = TOPIC_MAX - wordsInTopic(topic).length;   // free places left in this topic
   const fresh = [];     // words that are added now
   const leftover = [];  // new words that do not fit into the topic
   let skipped = 0;      // words that already exist
   for (const w of parsed) {
-    const key = fold(w.target);
+    const key = pairKey(w.hint, w.target);
     if (known.has(key)) {
       skipped++;
       continue;
@@ -1132,18 +1137,19 @@ function saveAll() {
     newTopic.set(r.w, topic);
   }
 
-  // answers must stay unique across the WHOLE list (also against words that are not shown).
-  // Reverse cards are not checked: two words can have the same hint, and then their cards have the same answer.
-  const seen = new Map();   // lower-case answer -> word that uses it
+  // the same pair (hint and answer) must not exist twice in the WHOLE list (also not against words that are not shown).
+  // The same answer with another hint is fine. Reverse cards are not checked.
+  const seen = new Map();   // pair -> word that uses it
   for (const w of words) {
     if (w.rev) continue;
+    const hint = newHint.get(w) || w.hint;
     const target = newTarget.get(w) || w.target;
-    const key = fold(target);
+    const key = pairKey(hint, target);
     if (seen.has(key)) {
       // mark the edited row involved in the clash
       const row = editRows.find((r) => r.w === w) || editRows.find((r) => r.w === seen.get(key));
       if (row) row.targetInput.style.outline = "2px solid red";
-      listMessage("Duplicate answer: " + target);
+      listMessage("This pair exists twice: " + hint + " ; " + target);
       return;
     }
     seen.set(key, w);
@@ -1313,11 +1319,14 @@ function nextNewTopic() {
 function pickSessionWords(topic) {
   const chosen = [];
   const hints = new Set();
+  const targets = new Set();
   for (const w of words) {
     if (w.rev || w.topic !== topic || boxFrom(w) !== 0) continue;
     const h = fold(w.hint, "hint");
-    if (hints.has(h)) continue;
+    const t = fold(w.target);
+    if (hints.has(h) || targets.has(t)) continue;   // the same hint or answer twice would make "connect" unclear: later
     hints.add(h);
+    targets.add(t);
     chosen.push(w);
     if (chosen.length === NEW_SESSION_SIZE) break;
   }
@@ -1625,11 +1634,27 @@ function renderWrite(content, next) {
   let finished = false;
 
   // called when the word is finished (right, or out of tries)
+  // after a wrong word: both words are shown, like in the result window of the normal game
+  function showPair() {
+    const pair = document.createElement("div");
+    pair.className = "fail-pair";
+    const hint = tagText(document.createElement("span"), "hint");
+    hint.textContent = w.hint;
+    const arrow = document.createElement("span");
+    arrow.textContent = "\u2192";
+    const target = tagText(document.createElement("span"), "target");
+    target.textContent = w.target;
+    pair.append(hint, arrow, target);
+    board.after(pair);   // right under the colored tries, where it is seen
+  }
+
   function finish(ok) {
     finished = true;
     input.disabled = true;
     go.disabled = true;
     if (tileRow) tileRow.style.opacity = "0.4";   // the letters are no longer needed
+    sessionKeyboard.el.hidden = true;   // the word is finished: the keyboard is not needed any more
+    sessionKeyboard.toggle.hidden = true;
 
     if (stage === 3) {
       if (ok) {
@@ -1637,7 +1662,8 @@ function renderWrite(content, next) {
         msg.textContent = "Correct!";
       } else {
         session.queue.push(session.queue.shift());   // try again later
-        msg.textContent = "The word is: " + w.target + ". You will try it again.";
+        msg.textContent = "You will try it again.";
+        showPair();
       }
     } else {
       session.queue.shift();
@@ -1645,7 +1671,8 @@ function renderWrite(content, next) {
         promote(w);
         msg.textContent = "Correct! " + w.target + " moves to box 1.";
       } else {
-        msg.textContent = "The word is: " + w.target + ". You will practice it again.";
+        msg.textContent = "You will practice it again.";
+        showPair();
       }
     }
 
@@ -1828,12 +1855,12 @@ function parseBackup(text) {
   // clean the words; words without id get one; duplicate ids are fixed
   const ids = new Set();
   const list = [];
-  const answers = new Set();   // only for normal words: the same answer twice is dropped (ignoring upper/lower case)
+  const answers = new Set();   // only for normal words: the same pair twice is dropped (ignoring upper/lower case)
   for (const raw of data.words) {
     const w = cleanWord(raw);
     if (!w) continue;
     if (!w.rev) {
-      const key = fold(w.target);
+      const key = pairKey(w.hint, w.target);
       if (answers.has(key)) continue;
       answers.add(key);
     }
@@ -2597,6 +2624,16 @@ const KB_EXTRA = {
   bs: "č ć đ š ž", en: "", id: "", ms: "", tl: "", sw: "", so: "", zu: ""
 };
 
+// emojis for the emoji panel
+const KB_EMOJI = [
+  ["Faces", "😀 😃 😄 😁 😆 😅 😂 🙂 😉 😊 😍 😘 😋 😎 🤔 😐 😴 😭 😡 😱 🤒 🥳"],
+  ["Animals", "🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🐔 🐧 🐦 🦆 🦉 🐴 🦄 🐝 🐛 🦋 🐌 🐞 🐜 🐢 🐍 🐙 🦀 🐠 🐟 🐬 🐳 🦈 🐘 🦒 🦓 🐑 🐐 🐇"],
+  ["Nature", "🌳 🌲 🌴 🌵 🌸 🌹 🌻 🌷 🍀 🍁 🌍 🌙 ☀️ ⭐ ☁️ 🌧️ ⛄ 🔥 💧 🌈"],
+  ["Food", "🍎 🍌 🍇 🍓 🍊 🍋 🍉 🍒 🍑 🍍 🥝 🍅 🥕 🌽 🥔 🍞 🧀 🥚 🍖 🍗 🍕 🍔 🍟 🍝 🍚 🍰 🍫 🍦 🍪 ☕ 🍺 🥛"],
+  ["People", "👁️ 👂 👃 👄 👅 🖐️ 👍 👋 🦶 🧠 ❤️ 👶 👦 👧 👨 👩 👴 👵"],
+  ["Things", "🏠 🏫 🏥 🚗 🚌 🚲 ✈️ 🚂 ⛵ 📱 💻 📖 ✏️ 🔑 🎁 ⚽ 🎵 🎸 👕 👟 👓 ⌚ 💡 🕒"]
+];
+
 const KB_LAYOUTS = {
   de: { rows: [{ n: "1 2 3 4 5 6 7 8 9 0 - '", s: "! \" § $ % & / ( ) = _ ?" }, { n: "q w e r t z u i o p ü" }, { n: "a s d f g h j k l ö ä" }, { n: "y x c v b n m ß , ." }] },
   tr: { rows: [KB_DIGITS, { n: "q w e r t y u ı o p ğ ü" }, { n: "a s d f g h j k l ş i" }, { n: "z x c v b n m ö ç ." }] },
@@ -2677,15 +2714,15 @@ function createKeyboard(input, getSide) {
 
   let current = null, sideFn = null;     // the input that gets the typed characters, and its language side
   let lang = null, kind = "", keys = [], noteTimer = 0, revertTimer = 0;
+  let emojiMode = false;   // true: the keys are emojis
   // baseShift is what the user chose with the shift key; shift is what is shown right now
   // (it can differ for a moment, when a typed capital letter is lit up)
   let baseShift = false, shift = false;
 
   function show() {
-    const layout = lang && KB_LAYOUTS[lang];
     const allowed = !kb.condition || kb.condition();
-    toggle.hidden = !allowed || (current !== null && !layout);
-    el.hidden = !allowed || !layout || !kbVisible;
+    toggle.hidden = !allowed;
+    el.hidden = !allowed || !lang || !kbVisible;   // languages without a layout still get the emoji panel
     toggle.setAttribute("aria-pressed", String(kbVisible));
   }
 
@@ -2693,8 +2730,8 @@ function createKeyboard(input, getSide) {
   function build() {
     keysBox.innerHTML = "";
     keys = [];
-    const layout = lang && KB_LAYOUTS[lang];
-    if (!layout) return;
+    if (!lang) return;
+    const layout = KB_LAYOUTS[lang] || { rows: [] };
     const addKey = (parent, label, cls, onClick, ch) => {
       const b = document.createElement("button");
       b.type = "button";
@@ -2706,7 +2743,21 @@ function createKeyboard(input, getSide) {
       if (ch) keys.push({ ch, b });
       return b;
     };
-    for (const row of layout.rows) {
+    if (emojiMode) {
+      const panel = document.createElement("div");
+      panel.className = "osk-emoji";
+      for (const [title, list] of KB_EMOJI) {
+        const t = document.createElement("div");
+        t.className = "osk-emoji-title";
+        t.textContent = title;
+        const grid = document.createElement("div");
+        grid.className = "osk-emoji-grid";
+        for (const e of list.split(" ")) addKey(grid, e, "osk-emoji-key", () => kbInsert(current, e));
+        panel.append(t, grid);
+      }
+      keysBox.appendChild(panel);
+    }
+    for (const row of emojiMode ? [] : layout.rows) {
       const r = document.createElement("div");
       r.className = "osk-row";
       for (const k of kbRowKeys(row, shift, lang)) {
@@ -2718,8 +2769,12 @@ function createKeyboard(input, getSide) {
     }
     const last = document.createElement("div");
     last.className = "osk-row";
-    const sh = addKey(last, "⇧", "osk-wide" + (baseShift ? " on" : ""), () => { baseShift = !baseShift; shift = baseShift; build(); });
-    sh.title = "Shift";
+    if (!emojiMode && layout.rows.length) {
+      const sh = addKey(last, "⇧", "osk-wide" + (baseShift ? " on" : ""), () => { baseShift = !baseShift; shift = baseShift; build(); });
+      sh.title = "Shift";
+    }
+    const em = addKey(last, emojiMode ? "ABC" : "😀", "osk-wide" + (emojiMode ? " on" : ""), () => { emojiMode = !emojiMode; build(); });
+    em.title = emojiMode ? "Back to the letters" : "Emojis";
     addKey(last, "space", "osk-space", () => kbInsert(current, " "));
     const bs = addKey(last, "⌫", "osk-wide", () => kbBackspace(current));
     bs.title = "Backspace";
@@ -2745,7 +2800,7 @@ function createKeyboard(input, getSide) {
     if (!hit) {
       // maybe it is on the other layer: show that layer for a moment
       const layout = lang && KB_LAYOUTS[lang];
-      const other = layout && layout.rows.some((r) => kbRowKeys(r, !shift, lang).includes(ch));
+      const other = !emojiMode && layout && layout.rows.some((r) => kbRowKeys(r, !shift, lang).includes(ch));
       if (other) {
         shift = !shift;
         build();
@@ -2783,6 +2838,7 @@ function createKeyboard(input, getSide) {
         lang = code;
         kind = newKind;
         baseShift = shift = false;
+        emojiMode = false;
         clearTimeout(revertTimer);
         build();
       }
@@ -2880,7 +2936,7 @@ buildSettingsFields();
 // tells for which of the chosen languages an on-screen keyboard exists
 function updateKeyboardNote() {
   const has = (side) => !!KB_LAYOUTS[document.querySelector("#set-" + side + "-lang").value];
-  const word = (side) => (has(side) ? "available" : "not available (use the keyboard of your device)");
+  const word = (side) => (has(side) ? "available" : "emoji only (use the keyboard of your device for letters)");
   document.querySelector("#set-kb-note").textContent =
     "On-screen keyboard: hint language " + word("hint") + ", answer language " + word("target") + ".";
 }

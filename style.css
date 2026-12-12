@@ -603,3 +603,19 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
 #vocab-topics li.topic-none { cursor: default; color: #7a705c; font-size: 0.9rem; }
 #vocab-topics li.topic-none:hover { background: none; }
 #vocab-dialog > .osk-toggle, #list-dialog > .osk-toggle { width: auto; margin-left: auto; margin-right: auto; font-size: 0.9rem; padding: 6px 12px; }
+
+/* after a wrong word in the new-words session: both words */
+.fail-pair { display: flex; justify-content: center; align-items: baseline; gap: 16px; margin: 14px 0 4px; padding: 12px 18px;
+  background: var(--chip); border-radius: 12px; font-size: 1.8rem; font-weight: 700; }
+.fail-pair span:nth-child(2) { color: #8a7f68; font-weight: 400; }
+
+/* emoji panel of the on-screen keyboard */
+.osk-emoji { max-height: 220px; overflow-y: auto; padding: 2px; }
+.osk-emoji-title { font-size: 0.75rem; color: #7a705c; margin: 6px 2px 2px; }
+.osk-emoji-grid { display: flex; flex-wrap: wrap; gap: 3px; }
+.osk-key.osk-emoji-key { flex: 0 0 auto; width: 38px; height: 38px; font-size: 1.4rem; padding: 0; font-weight: 400; }
+
+/* the big dialogs make all their buttons large: the keys of the on-screen keyboard keep their own size */
+#new-dialog .osk-key, #vocab-dialog .osk-key, #list-dialog .osk-key { font-size: 1.15rem; padding: 0 2px; }
+#new-dialog .osk-key.osk-emoji-key, #vocab-dialog .osk-key.osk-emoji-key, #list-dialog .osk-key.osk-emoji-key { font-size: 1.4rem; padding: 0; }
+#new-dialog .osk-toggle, #vocab-dialog .osk-toggle, #list-dialog .osk-toggle { font-size: 0.9rem; padding: 6px 12px; }

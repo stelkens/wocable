@@ -46,7 +46,7 @@ Apfel ; apple
 You can separate hint and answer with `;` or with a Tab (so you can paste from a spreadsheet).
 
 - A **topic** groups words (for example "Body" or "Animals"). A topic holds **5 to 15 words**. If a topic is full, the rest stays in the text field so you can put it into another topic.
-- Every word pair can only exist once in the whole list (upper/lower case is ignored for this check). Reverse cards (see below) are not part of this check.
+- The same pair (hint **and** answer) can only exist once (upper/lower case is ignored for this check). The same answer with a different hint is fine, so you can have `Hund ; dog` and `🐶 ; dog`. Emojis work as hints or answers.
 
 Open **Show all words** to see everything, sort and search it, edit hints, answers and topics, and delete words. Reverse cards can be edited and deleted too.
 
@@ -90,7 +90,7 @@ The gear button (⚙️) in the top bar opens the **settings**. Choose the langu
 
 The **Keyboard** button next to Check shows an on-screen keyboard that follows the language of the answer (reverse cards swap the languages). It has Shift, Space and Backspace, and keys light up when you type on your real keyboard.
 
-- Layouts: Arabic, Turkish, Vietnamese (with tone keys), German, English, and many other Latin-script languages with their special letters (for example Finnish). For other languages (for example Russian, Greek, Hebrew, Chinese, Japanese) use the keyboard of your device. The settings window tells you if a keyboard exists for the chosen language.
+- Layouts: Arabic, Turkish, Vietnamese (with tone keys), German, English, and many other Latin-script languages with their special letters (for example Finnish). For other languages (for example Russian, Greek, Hebrew, Chinese, Japanese) the keyboard has only the emoji panel; use the keyboard of your device for letters. The 😀 key opens an emoji panel in every language. The settings window tells you if a keyboard exists for the chosen language.
 - It is also used in **Add Vocabulary** (before the `;` of a line the hint language, after it the answer language) and while editing in **Show all words**.
 - Show or hide it with the button. The choice is remembered. It is on by default on a PC and off on phones.
 - Guessing stays strict: only the exact answer counts, including accents, tone marks and case.
